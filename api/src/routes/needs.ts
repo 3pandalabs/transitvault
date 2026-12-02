@@ -8,6 +8,7 @@ import { helperAcceptances, needs, users } from "../db/schema.js";
 import { alertForNewNeed } from "../lib/alerts.js";
 import { airportHelp } from "../lib/assist.js";
 import { conflict, notFound } from "../lib/errors.js";
+import { MAX_DATE_FLEX } from "../lib/match.js";
 import { flightSummaries, flightsMatching, needSummaries, publicNeed, routeColumns } from "../lib/posts.js";
 import { blockedWith } from "../lib/social.js";
 import { boardFilters, boardQuery } from "../lib/filters.js";
@@ -31,6 +32,8 @@ const needInput = z.object({
   assistance: z.string().trim().max(1000).optional(),
   legs: z.array(legSchema).min(1).max(4),
   notes: z.string().trim().max(2000).optional(),
+  dateFlexDays: z.number().int().min(0).max(MAX_DATE_FLEX).optional(),
+  ticketStatus: z.enum(["booked", "planning"]).optional(),
 });
 
 const withPoster = () => db.select({ post: needs, posterName: users.name }).from(needs).innerJoin(users, eq(users.id, needs.userId));

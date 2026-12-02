@@ -4,7 +4,7 @@ import { conversations, flightPosts, helperAcceptances, needs, users } from "../
 import { airportHelp } from "./assist.js";
 import { invalid } from "./errors.js";
 import { deriveRoute, LegError, type LegInput } from "./legs.js";
-import { matchReason } from "./match.js";
+import { MAX_DATE_FLEX, matchReason } from "./match.js";
 import { blockedWith, thanksCounts } from "./social.js";
 import { firstName } from "./deletion.js";
 
@@ -86,6 +86,8 @@ export async function needSummaries(rows: Row<Need>[], viewerId: string) {
       travelerAge: n.travelerAge,
       languages: n.languages,
       ...routeFields(n),
+      dateFlexDays: n.dateFlexDays,
+      ticketStatus: n.ticketStatus,
       status: n.status,
       postedBy: { id: n.userId, firstName: firstName(posterName), thanksCount: thanks.get(n.userId) ?? 0 },
       mine,
@@ -99,7 +101,15 @@ export async function needSummaries(rows: Row<Need>[], viewerId: string) {
 }
 
 export function publicNeed(n: Need) {
-  return { id: n.id, travelerLabel: n.travelerLabel, languages: n.languages, ...routeFields(n), airportHelp: airportHelp(n, n.id) };
+  return {
+    id: n.id,
+    travelerLabel: n.travelerLabel,
+    languages: n.languages,
+    ...routeFields(n),
+    dateFlexDays: n.dateFlexDays,
+    ticketStatus: n.ticketStatus,
+    airportHelp: airportHelp(n, n.id),
+  };
 }
 
 // ---- flight posts ----------------------------------------------------------
@@ -126,11 +136,16 @@ export async function flightSummaries(rows: Row<FlightPost>[], viewerId: string)
 
 type Routed = Need | FlightPost;
 
-/** Coarse SQL pre-filter shared by both directions: ±1 day, and a shared flight or the same O&D. */
+/**
+ * Coarse SQL pre-filter shared by both directions: a shared flight or the same
+ * O&D, within the widest possible window (a need may be ±MAX_DATE_FLEX days
+ * flexible). matchReason() then applies the exact per-need rule.
+ */
 function nearby(t: typeof needs | typeof flightPosts, p: Routed) {
+  const flex = sql.raw(String(MAX_DATE_FLEX));
   return and(
-    gte(t.travelDate, sql`${p.travelDate}::date - 1`),
-    lte(t.travelDate, sql`${p.travelDate}::date + 1`),
+    gte(t.travelDate, sql`${p.travelDate}::date - ${flex}`),
+    lte(t.travelDate, sql`${p.travelDate}::date + ${flex}`),
     or(arrayOverlaps(t.flightNumbers, p.flightNumbers), and(eq(t.origin, p.origin), eq(t.destination, p.destination))),
   );
 }
@@ -178,7 +193,7 @@ export async function needsMatching(flight: FlightPost) {
     )
     .limit(100);
   return rows.flatMap((r) => {
-    const reason = matchReason(flight, r.post);
+    const reason = matchReason(r.post, flight);
     return reason ? [{ ...r, matchReason: reason }] : [];
   });
 }

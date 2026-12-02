@@ -39,10 +39,11 @@ export default function NeedDetail() {
       {n.mine && justPosted && n.status === "open" && !n.hidden ? <ShareNeed need={n} justPosted /> : null}
       <PageHeader
         title={route(n.legs)}
-        subtitle={`${date(n.travelDate)} · ${n.legs.length === 1 ? "Direct flight" : `Connecting via ${n.layovers.join(", ")}`}`}
+        subtitle={`${date(n.travelDate)}${n.dateFlexDays ? ` (dates flexible ±${n.dateFlexDays} day${n.dateFlexDays > 1 ? "s" : ""})` : ""} · ${n.legs.length === 1 ? "Direct flight" : `Connecting via ${n.layovers.join(", ")}`}`}
         actions={
           <>
             {n.mine ? <Badge variant="default">Your post</Badge> : null}
+            {n.ticketStatus === "planning" ? <Badge variant="info">Still planning</Badge> : null}
             <NeedStatusBadge status={n.status} />
           </>
         }

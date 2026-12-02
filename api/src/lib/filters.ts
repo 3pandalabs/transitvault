@@ -37,7 +37,13 @@ export function boardFilters(t: Table, q: BoardQuery): SQL | undefined {
     q.from ? eq(t.origin, q.from) : undefined,
     q.to ? eq(t.destination, q.to) : undefined,
     q.via ? sql`${t.layovers} @> array[${q.via}]::text[]` : undefined,
-    q.date ? eq(t.travelDate, q.date) : undefined,
+    // A flexible need (dateFlexDays > 0) matches any date in its window;
+    // flight posts are on fixed dates (api/ROUTES.md "Board filters").
+    q.date
+      ? t === needs
+        ? sql`${q.date}::date between ${t.travelDate} - ${needs.dateFlexDays} and ${t.travelDate} + ${needs.dateFlexDays}`
+        : eq(t.travelDate, q.date)
+      : undefined,
     q.flight ? sql`${t.flightNumbers} @> array[${q.flight}]::text[]` : undefined,
     q.language ? sql`exists (select 1 from unnest(${t.languages}) l where lower(l) = lower(${q.language}))` : undefined,
   );
