@@ -5,15 +5,14 @@ import { A, LegalPage, Section, UL } from "@/components/LegalPage";
 import { buttonVariants } from "@/components/ui/button";
 import { CORRIDORS, corridor, corridorLabel } from "@/lib/corridors";
 
-// Public, indexable route landing pages (/routes/<slug>), statically generated
-// from lib/corridors.ts. Families search for "travel companion India to USA";
+// Public, indexable route landing pages (/routes/<slug>), rendered from
+// lib/corridors.ts. Families search for "travel companion India to USA";
 // these pages are how they find TransitVault. No API calls: needs are private.
-
-export const dynamicParams = false;
-
-export function generateStaticParams() {
-  return CORRIDORS.map((c) => ({ slug: c.slug }));
-}
+//
+// No generateStaticParams/dynamicParams: this Worker has no OpenNext
+// incremental cache, so build-time prerenders aren't servable and
+// `dynamicParams = false` made every corridor a 404 in production. Rendering
+// on demand is cheap (static data); unknown slugs still 404 via notFound().
 
 export async function generateMetadata({ params }: { params: Promise<{ slug: string }> }): Promise<Metadata> {
   const c = corridor((await params).slug);
