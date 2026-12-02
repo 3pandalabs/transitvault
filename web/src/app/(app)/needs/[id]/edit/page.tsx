@@ -28,6 +28,8 @@ export default function EditNeed() {
           assistance: n.assistance ?? undefined,
           notes: n.notes ?? undefined,
           legs: n.legs,
+          dateFlexDays: n.dateFlexDays,
+          ticketStatus: n.ticketStatus,
         }}
         onSubmit={async (input) => {
           await updateNeed(id, input);

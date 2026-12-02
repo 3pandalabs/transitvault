@@ -12,6 +12,7 @@ const ts = (n: string) => timestamp(n, { withTimezone: true });
 export type Leg = { flightNumber: string; from: string; to: string; departsAt: string; arrivesAt: string };
 
 export const needStatus = pgEnum("need_status", ["open", "found", "closed"]);
+export const ticketStatus = pgEnum("ticket_status", ["booked", "planning"]);
 export const flightStatus = pgEnum("flight_status", ["open", "closed"]);
 export const reportTarget = pgEnum("report_target", ["need", "flight", "user"]);
 export const reportReason = pgEnum("report_reason", ["spam", "inappropriate", "scam", "other"]);
@@ -90,6 +91,11 @@ export const needs = pgTable(
     // (lib/legs.ts) and indexed for the Phase 2 filters.
     legs: jsonb("legs").$type<Leg[]>().notNull(),
     travelDate: date("travel_date").notNull(),
+    // "Could fly ±N days" (0 = exact dates): widens same-route matching and
+    // the board's date filter (api/ROUTES.md "Match rule", "Board filters").
+    dateFlexDays: smallint("date_flex_days").notNull().default(0),
+    // Booked ticket, or still planning the dates. A badge only; no matching change.
+    ticketStatus: ticketStatus("ticket_status").notNull().default("booked"),
     origin: char("origin", { length: 3 }).notNull(),
     destination: char("destination", { length: 3 }).notNull(),
     layovers: text("layovers").array().notNull().default(sql`'{}'::text[]`),

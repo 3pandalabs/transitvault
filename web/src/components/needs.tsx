@@ -89,11 +89,14 @@ export function NeedCard({ need, showStatus = false }: { need: NeedSummary; show
             {route(need.legs)}
           </p>
           <p className="mt-0.5 text-sm text-fg-muted">
-            {date(need.travelDate)} · {need.legs.length === 1 ? "Direct" : `${need.legs.length - 1} stop${need.legs.length > 2 ? "s" : ""}`}
+            {date(need.travelDate)}
+            {need.dateFlexDays ? ` (±${need.dateFlexDays} day${need.dateFlexDays > 1 ? "s" : ""})` : ""} ·{" "}
+            {need.legs.length === 1 ? "Direct" : `${need.legs.length - 1} stop${need.legs.length > 2 ? "s" : ""}`}
           </p>
         </div>
         <div className="flex flex-wrap gap-1">
           {need.mine ? <Badge variant="default">Your post</Badge> : null}
+          {need.ticketStatus === "planning" ? <Badge variant="info">Still planning</Badge> : null}
           {need.hidden ? <Badge variant="bad">Hidden</Badge> : null}
           {need.myConversationId ? (
             <Badge variant="good">

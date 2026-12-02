@@ -8,6 +8,7 @@ export type AuthResponse = { accessToken: string; refreshToken: string; user: Us
 export type Leg = { flightNumber: string; from: string; to: string; departsAt: string; arrivesAt: string };
 
 export type NeedStatus = "open" | "found" | "closed";
+export type TicketStatus = "booked" | "planning";
 
 export type NeedInput = {
   travelerLabel: string;
@@ -16,6 +17,10 @@ export type NeedInput = {
   assistance?: string;
   legs: Leg[];
   notes?: string;
+  /** "Could fly ±N days" (0–3, default 0): widens same-route matching. */
+  dateFlexDays?: number;
+  /** Default "booked"; "planning" = the dates aren't final yet. */
+  ticketStatus?: TicketStatus;
 };
 
 export type NeedPatch = Partial<NeedInput> & { status?: NeedStatus };
@@ -29,6 +34,8 @@ export type NeedSummary = {
   travelerAge: number | null;
   languages: string[];
   travelDate: string;
+  dateFlexDays: number;
+  ticketStatus: TicketStatus;
   origin: string;
   destination: string;
   layovers: string[];
@@ -150,6 +157,8 @@ export type PublicNeed = {
   travelerLabel: string;
   languages: string[];
   travelDate: string;
+  dateFlexDays: number;
+  ticketStatus: TicketStatus;
   origin: string;
   destination: string;
   layovers: string[];

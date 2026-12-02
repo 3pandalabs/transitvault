@@ -51,8 +51,15 @@ export function PublicNeedView({ id }: { id: string }) {
                 {need.data.travelerLabel} is flying {[need.data.origin, ...need.data.layovers, need.data.destination].map(city).join(" → ")}
               </h1>
               <p className="mt-1 text-fg-muted">
-                {date(need.data.travelDate)} · {need.data.legs.length === 1 ? "Direct flight" : `Connecting via ${need.data.layovers.map(city).join(", ")}`}
+                {date(need.data.travelDate)}
+                {need.data.dateFlexDays
+                  ? ` (dates flexible ±${need.data.dateFlexDays} day${need.data.dateFlexDays > 1 ? "s" : ""})`
+                  : ""}{" "}
+                · {need.data.legs.length === 1 ? "Direct flight" : `Connecting via ${need.data.layovers.map(city).join(", ")}`}
               </p>
+              {need.data.ticketStatus === "planning" ? (
+                <p className="mt-1 text-sm text-fg-muted">The ticket isn&apos;t booked yet — the family is still planning the dates.</p>
+              ) : null}
             </div>
 
             <Panel>

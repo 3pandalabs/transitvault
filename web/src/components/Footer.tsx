@@ -4,6 +4,7 @@ import Link from "next/link";
 // Sitewide footer (root layout, so every page), copy from brand/footer/footer.css,
 // plus the help and legal links.
 const LINKS = [
+  { href: "/routes", label: "Popular routes" },
   { href: "/faq", label: "FAQ" },
   { href: "/support", label: "Support" },
   { href: "/contact", label: "Contact us" },

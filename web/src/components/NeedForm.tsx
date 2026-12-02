@@ -4,7 +4,7 @@ import { ShieldAlert } from "lucide-react";
 import { useState } from "react";
 import { errorMessage } from "@/lib/api";
 import { useAction } from "@/lib/hooks";
-import type { Leg, NeedInput } from "@/lib/types";
+import type { Leg, NeedInput, TicketStatus } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { ChipsInput, ErrorText, Field, Panel, PanelTitle } from "./common";
 import { emptyLeg, legsProblem, LegsEditor } from "./LegsEditor";
@@ -12,6 +12,36 @@ import { Button } from "./ui/button";
 import { Input, Textarea } from "./ui/input";
 
 const titleCase = (v: string) => v.trim().replace(/\s+/g, " ").replace(/\b\p{L}/gu, (c) => c.toUpperCase());
+
+/** The same pill toggle as "Direct / Connecting", for any small choice. */
+function PillGroup<T extends string | number>({
+  ariaLabel,
+  value,
+  options,
+  onChange,
+}: {
+  ariaLabel: string;
+  value: T;
+  options: { value: T; label: string }[];
+  onChange: (v: T) => void;
+}) {
+  return (
+    <div className="inline-flex flex-wrap rounded-full border border-line bg-bg-subtle p-1" role="radiogroup" aria-label={ariaLabel}>
+      {options.map((o) => (
+        <button
+          key={o.label}
+          type="button"
+          role="radio"
+          aria-checked={value === o.value}
+          onClick={() => onChange(o.value)}
+          className={cn("rounded-full px-3 py-1.5 text-sm", value === o.value ? "bg-white font-medium text-fg shadow-sm" : "text-fg-muted")}
+        >
+          {o.label}
+        </button>
+      ))}
+    </div>
+  );
+}
 
 export function NeedForm({
   initial,
@@ -28,6 +58,8 @@ export function NeedForm({
   const [assistance, setAssistance] = useState(initial?.assistance ?? "");
   const [notes, setNotes] = useState(initial?.notes ?? "");
   const [legs, setLegs] = useState<Leg[]>(initial?.legs ?? [emptyLeg()]);
+  const [ticketStatus, setTicketStatus] = useState<TicketStatus>(initial?.ticketStatus ?? "booked");
+  const [dateFlexDays, setDateFlexDays] = useState(initial?.dateFlexDays ?? 0);
   const save = useAction();
 
   const connecting = legs.length > 1;
@@ -52,6 +84,8 @@ export function NeedForm({
         assistance: assistance.trim() || undefined,
         notes: notes.trim() || undefined,
         legs,
+        dateFlexDays,
+        ticketStatus,
       });
     }, errorMessage);
   }
@@ -118,6 +152,32 @@ export function NeedForm({
           Enter each flight as printed on the ticket. Times are local to each airport.
         </p>
         <LegsEditor legs={legs} onChange={setLegs} />
+        <div className="mt-5 grid gap-4 sm:grid-cols-2">
+          <Field label="Ticket" hint="Still planning? People on this route can still offer to help.">
+            <PillGroup
+              ariaLabel="Ticket booked or still planning"
+              value={ticketStatus}
+              onChange={setTicketStatus}
+              options={[
+                { value: "booked", label: "Ticket booked" },
+                { value: "planning", label: "Still planning" },
+              ]}
+            />
+          </Field>
+          <Field label="Date flexibility" hint="Could they fly a day or two earlier or later? Flexible dates match more helpers on this route.">
+            <PillGroup
+              ariaLabel="How flexible are the dates"
+              value={dateFlexDays}
+              onChange={setDateFlexDays}
+              options={[
+                { value: 0, label: "Exact dates" },
+                { value: 1, label: "±1 day" },
+                { value: 2, label: "±2 days" },
+                { value: 3, label: "±3 days" },
+              ]}
+            />
+          </Field>
+        </div>
       </Panel>
 
       <Panel>

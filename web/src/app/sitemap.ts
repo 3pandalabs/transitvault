@@ -1,11 +1,15 @@
 import type { MetadataRoute } from "next";
+import { CORRIDORS } from "@/lib/corridors";
 import { SITE_URL } from "@/lib/site";
 
-// Public, indexable URLs only: the landing page and the help/legal pages.
+// Public, indexable URLs only: the landing page, the help/legal pages and the
+// route landing pages (/routes).
 export default function sitemap(): MetadataRoute.Sitemap {
   const pages = ["/faq", "/support", "/contact", "/privacy", "/terms"];
+  const routes = ["/routes", ...CORRIDORS.map((c) => `/routes/${c.slug}`)];
   return [
     { url: SITE_URL, lastModified: new Date(), changeFrequency: "monthly", priority: 1 },
+    ...routes.map((p) => ({ url: `${SITE_URL}${p}`, lastModified: new Date(), changeFrequency: "monthly" as const, priority: 0.7 })),
     ...pages.map((p) => ({ url: `${SITE_URL}${p}`, lastModified: new Date(), changeFrequency: "monthly" as const, priority: 0.5 })),
   ];
 }

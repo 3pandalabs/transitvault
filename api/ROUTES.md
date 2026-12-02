@@ -83,12 +83,14 @@ Afterwards: login with the old email → 401 `invalid_credentials`, refresh → 
   assistance?: string (≤ 1000)        // "Needs wheelchair at Frankfurt, help with immigration forms"
   legs: Leg[] (1–4)                   // one leg = direct; more = connecting, layovers derived
   notes?: string (≤ 2000)
+  dateFlexDays?: number (0–3)         // default 0. "Could fly ±N days": widens same-route matching and the board's date filter.
+  ticketStatus?: "booked"|"planning"  // default "booked". "planning": dates not final yet; shown as a badge, changes no matching.
 }
 ```
 
 `Leg = { flightNumber, from, to, departsAt, arrivesAt }`. Times are the **airport-local wall-clock** printed on the ticket, encoded `YYYY-MM-DDTHH:mm:00Z` where the `Z` does not mean UTC. Never convert them by timezone. Legs must be contiguous (`legs[n].to = legs[n+1].from`). A leg may "arrive before it departs" (westbound across the date line), so only a span outside (−24 h, +36 h] is rejected. The server derives `origin`, `destination`, `layovers`, `flightNumbers` and `travelDate` (the first leg's local departure date).
 
-`NeedSummary = { id, travelerLabel, travelerAge, languages, travelDate, origin, destination, layovers, flightNumbers, legs, status, postedBy: { id, firstName, thanksCount }, mine: boolean, hidden: boolean, responseCount (0 unless mine), myConversationId: string|null, acceptedHelper: { conversationId, status: "pending_payment"|"confirmed", firstName } | null (owner only, see [paid help](#paid-help)), createdAt }`. `myConversationId` is the caller's conversation about this need if they have reached out (always null for the owner); the board shows a "You responded" marker from it.
+`NeedSummary = { id, travelerLabel, travelerAge, languages, travelDate, dateFlexDays, ticketStatus, origin, destination, layovers, flightNumbers, legs, status, postedBy: { id, firstName, thanksCount }, mine: boolean, hidden: boolean, responseCount (0 unless mine), myConversationId: string|null, acceptedHelper: { conversationId, status: "pending_payment"|"confirmed", firstName } | null (owner only, see [paid help](#paid-help)), createdAt }`. `myConversationId` is the caller's conversation about this need if they have reached out (always null for the owner); the board shows a "You responded" marker from it.
 
 `Need = NeedSummary & { assistance, notes, airportHelp: AirportHelp }` (see [airport assistance](#airport-assistance)).
 
@@ -154,7 +156,7 @@ Optional and **off by default**: it's on only when `PAYMENTS_ENABLED=true` **and
 |---|---|---|---|
 | GET | `/public/needs/:id` | — | `PublicNeed`, or 404 if the need isn't open or is hidden. 120/min per IP. |
 
-`PublicNeed = { id, travelerLabel, languages, travelDate, origin, destination, layovers, flightNumbers, legs, airportHelp: AirportHelp }`. Deliberately excludes age, assistance, notes and the poster's name (`airportHelp` is derived from the route and flight numbers only). The web page `/n/:id` renders it with Open Graph tags (for WhatsApp previews), `noindex`, and a "Sign up to reach out" button. The poster shares it with a WhatsApp button whose text the web builds: *"Is anyone on LH761 + LH430, Delhi → Chicago on 1 Dec? My mother is flying alone and could use a companion. <link>"*.
+`PublicNeed = { id, travelerLabel, languages, travelDate, dateFlexDays, ticketStatus, origin, destination, layovers, flightNumbers, legs, airportHelp: AirportHelp }`. Deliberately excludes age, assistance, notes and the poster's name (`airportHelp` is derived from the route and flight numbers only). The web page `/n/:id` renders it with Open Graph tags (for WhatsApp previews), `noindex`, and a "Sign up to reach out" button. The poster shares it with a WhatsApp button whose text the web builds: *"Is anyone on LH761 + LH430, Delhi → Chicago on 1 Dec? My mother is flying alone and could use a companion. <link>"*.
 
 ## "I'm flying" posts (flights)
 
@@ -175,7 +177,7 @@ A traveller posts their own flight once and offers to help. The matching works i
 
 `NeedMatch = NeedSummary & { matchReason }`, `FlightMatch = FlightSummary & { matchReason }`.
 
-**Match rule** (`lib/match.ts`): the two share at least one flight number and their travel dates are within ±1 day, **or** they have the same origin and destination on the same travel date. `matchReason` is e.g. `"Same flight LH761"` or `"Same route DEL → ORD on 1 Dec"`.
+**Match rule** (`lib/match.ts`): the two share at least one flight number and their travel dates are within ±1 day, **or** they have the same origin and destination and their travel dates are within the **need's** `dateFlexDays` (0 = the same travel date; flight posts are always on fixed dates). `matchReason` is e.g. `"Same flight LH761"`, `"Same route DEL → ORD on 1 Dec"` or `"Same route DEL → ORD on 2 Dec (dates flexible ±2 days)"`.
 
 **Alerts** (email, fail-soft, one per need+flight pair ever, tracked in `match_alerts`):
 - A new need → every matching open flight post's owner: "A family needs a companion on your flight".
@@ -252,7 +254,7 @@ Auth routes as BorrowVault (per IP + per email + global ceiling). `POST /needs` 
 | `from` | IATA code, the trip origin |
 | `to` | IATA code, the final destination |
 | `via` | IATA code, one of the layover airports |
-| `date` | `YYYY-MM-DD`, the travel date (first leg local departure) |
+| `date` | `YYYY-MM-DD`, the travel date (first leg local departure). On `/needs`, a flexible need also matches any date within its `dateFlexDays` window; on `/flights` the match is exact. |
 | `flight` | a flight number on any leg, normalized like legs (`ai 0101` → `AI101`) |
 | `language` | one of the listed languages, case-insensitive |
 
