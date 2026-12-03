@@ -22,7 +22,9 @@ Phase 1 is a **needs board**. Someone posts a need ("my mom is flying Delhi → 
 
 | Method | Path | Body | Result |
 |---|---|---|---|
-| POST | `/auth/signup` | `{ email, password(≥10), name, phone }` | 201 `AuthResponse`; 409 `registration_failed`. A 201 also emails "TransitVault New user" to `NEW_USER_ALERT_EMAIL` (fire-and-forget) |
+| POST | `/auth/signup` | `{ email, password(≥10), name, phone, turnstileToken? }` | 201 `AuthResponse`; 409 `registration_failed`; 403 `verification_failed` (bot check). A 201 also emails "TransitVault New user" to `NEW_USER_ALERT_EMAIL` (fire-and-forget) |
+
+**Bot protection (Cloudflare Turnstile, `lib/turnstile.ts`).** Optional, like the mailer: with `TURNSTILE_SECRET` unset the check is disabled and `turnstileToken` is ignored, so signup is unchanged. When the secret is set, a signup must carry a `turnstileToken` that Cloudflare siteverify accepts for action `signup` from a hostname in `TURNSTILE_HOSTNAMES` (default `transitvault.3pandalabs.com`, never `localhost` in prod); a missing/invalid token or a siteverify error fails closed with 403 `verification_failed`. The web shows the widget only when `NEXT_PUBLIC_TURNSTILE_SITE_KEY` is baked into its build, so enable both together.
 | POST | `/auth/login` | `{ email, password }` | `AuthResponse`; 401 `invalid_credentials` |
 | POST | `/auth/refresh` | `{ refreshToken }` | `AuthResponse` (rotated) |
 | POST | `/auth/logout` | `{ refreshToken }` | 204 |

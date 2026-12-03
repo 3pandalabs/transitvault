@@ -49,6 +49,11 @@ export default function SupportPage() {
           <li>Never send money or passport details, and never carry anything for anyone.</li>
           <li>Give the traveller the helper&apos;s name and number on paper, and keep the itinerary in their bag.</li>
         </ul>
+        <p className="mt-3 text-[15px] text-fg">
+          <Link href="/safety" className="font-medium text-accent hover:underline">
+            Read the full safety guide →
+          </Link>
+        </p>
       </section>
 
       <section>
