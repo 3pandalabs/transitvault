@@ -85,12 +85,15 @@ Afterwards: login with the old email → 401 `invalid_credentials`, refresh → 
   notes?: string (≤ 2000)
   dateFlexDays?: number (0–3)         // default 0. "Could fly ±N days": widens same-route matching and the board's date filter.
   ticketStatus?: "booked"|"planning"  // default "booked". "planning": dates not final yet; shown as a badge, changes no matching.
+  wheelchair?: boolean                // default false. Traveller uses / needs a wheelchair.
+  firstTimeFlyer?: boolean            // default false. First time flying, or new to airports.
+  companionGender?: "any"|"female"|"male"  // default "any". Preferred gender of the companion, if any.
 }
 ```
 
 `Leg = { flightNumber, from, to, departsAt, arrivesAt }`. Times are the **airport-local wall-clock** printed on the ticket, encoded `YYYY-MM-DDTHH:mm:00Z` where the `Z` does not mean UTC. Never convert them by timezone. Legs must be contiguous (`legs[n].to = legs[n+1].from`). A leg may "arrive before it departs" (westbound across the date line), so only a span outside (−24 h, +36 h] is rejected. The server derives `origin`, `destination`, `layovers`, `flightNumbers` and `travelDate` (the first leg's local departure date).
 
-`NeedSummary = { id, travelerLabel, travelerAge, languages, travelDate, dateFlexDays, ticketStatus, origin, destination, layovers, flightNumbers, legs, status, postedBy: { id, firstName, thanksCount }, mine: boolean, hidden: boolean, responseCount (0 unless mine), myConversationId: string|null, acceptedHelper: { conversationId, status: "pending_payment"|"confirmed", firstName } | null (owner only, see [paid help](#paid-help)), createdAt }`. `myConversationId` is the caller's conversation about this need if they have reached out (always null for the owner); the board shows a "You responded" marker from it.
+`NeedSummary = { id, travelerLabel, travelerAge, languages, travelDate, dateFlexDays, ticketStatus, wheelchair, firstTimeFlyer, companionGender: "any"|"female"|"male", origin, destination, layovers, flightNumbers, legs, status, postedBy: { id, firstName, thanksCount }, mine: boolean, hidden: boolean, responseCount (0 unless mine), myConversationId: string|null, acceptedHelper: { conversationId, status: "pending_payment"|"confirmed", firstName } | null (owner only, see [paid help](#paid-help)), createdAt }`. The assistance flags are shown as chips on the board; the public share preview (`GET /public/needs/:id`) still omits them, like age and notes. `myConversationId` is the caller's conversation about this need if they have reached out (always null for the owner); the board shows a "You responded" marker from it.
 
 `Need = NeedSummary & { assistance, notes, airportHelp: AirportHelp }` (see [airport assistance](#airport-assistance)).
 
@@ -197,11 +200,12 @@ A traveller posts their own flight once and offers to help. The matching works i
 
 ## Nudges
 
-Two hourly, email-only nudges to the poster. Each goes out at most once per need, and a need gets at most one of them.
+Three hourly, email-only nudges. The first two go to the **poster**; each goes out at most once per need, and a need gets at most one of the two. The third goes to each **helper** (see below).
 
 - **"Sorry, no one offered to help"** (`needs.no_helper_emailed_at`), on the travel day: about **6 hours before the first leg departs**, if the need is still `open`, not hidden, and has **zero conversations** (nobody reached out). Short and kind: sorry no one on these flights offered this time, ask the airline for wheelchair / meet-and-assist service (free on most airlines, book it with the airline at least 48 h ahead), keep the itinerary and a phone number in the traveller's bag, and post again for the next trip. Below it, the [airport assistance](#airport-assistance) block (airline line + official paid services on the route). No mention of TransitVault's paid help. The need's status doesn't change. It's sent only while the plane is still on the ground (from 6 h before departure until departure), and not for a need posted less than 6 h before departure (it never had a fair chance; it gets the day-after nudge instead).
   **Departure time.** The first leg's `departsAt` is read in the origin airport's IANA zone with the same table as the [landing time](#paid-help) (`lib/landing.ts`). An airport not in the table falls back to the **earliest** possible real instant (wall-clock read as UTC+14), so the email is never sent after departure; it then arrives up to ~26 h early in the worst case. Stored legs are never converted.
 - **"Did you find a companion? Mark it found or close it"** (`needs.nudged_at`), the day after the travel date, for a need still `open`. Skipped for a need that already got the "sorry" email, so a need with nobody reaching out gets one email, not two. A need where people did reach out but the poster never accepted anyone or marked it found gets this one.
+- **"You offered to help <traveller> tomorrow"** (`conversations.helper_reminder_at`), to the **helper** on each conversation, once, in the last 24 hours before the first leg departs. Sent only while the need is still `open`, not hidden, and neither party has blocked the other; skipped for a deleted helper. A gentle reminder of the trip, the flights and the travel day, with a link to the conversation (`/messages/<id>`) so they can confirm the meeting point — it prevents silent no-shows. Uses the same origin-airport departure time as the "sorry" email (`lib/landing.ts`); an airport not in the table falls back to the earliest possible instant, so the reminder is never sent after departure.
 
 ## Contact
 
@@ -257,5 +261,8 @@ Auth routes as BorrowVault (per IP + per email + global ceiling). `POST /needs` 
 | `date` | `YYYY-MM-DD`, the travel date (first leg local departure). On `/needs`, a flexible need also matches any date within its `dateFlexDays` window; on `/flights` the match is exact. |
 | `flight` | a flight number on any leg, normalized like legs (`ai 0101` → `AI101`) |
 | `language` | one of the listed languages, case-insensitive |
+| `wheelchair` | `1`/`true` → only needs flagged wheelchair. `/needs` only (flight posts have no flags); ignored on `/flights`. |
+| `firstTimeFlyer` | `1`/`true` → only needs flagged first-time flyer. `/needs` only; ignored on `/flights`. |
+| `companionGender` | `female`\|`male` → only needs with that companion-gender preference. `/needs` only; ignored on `/flights`. |
 
 A malformed value (bad IATA code, date or flight number) is 400. The web boards keep the filters in the URL so a filtered board can be shared.
