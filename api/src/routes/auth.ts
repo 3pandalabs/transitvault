@@ -13,6 +13,8 @@ import { keyedLimiter } from "../lib/clientKey.js";
 import { isTombstoneEmail } from "../lib/deletion.js";
 import { actionMail, sendMail } from "../lib/mailer.js";
 import { notifyNewUser } from "../lib/newUserAlert.js";
+import { selectClientKey } from "../lib/clientKey.js";
+import { verifyTurnstile } from "../lib/turnstile.js";
 import { userView } from "./me.js";
 import { globalLimiter, registerRateLimit } from "../plugins/rateLimit.js";
 
@@ -63,11 +65,18 @@ export async function authRoutes(fastify: FastifyInstance) {
           password,
           name: z.string().trim().min(1).max(120),
           phone: phoneSchema,
+          // Cloudflare Turnstile token (lib/turnstile.ts). Ignored when the
+          // check is disabled; required when TURNSTILE_SECRET is set.
+          turnstileToken: z.string().max(2048).optional(),
         }),
       },
     },
     async (req, reply) => {
       const b = req.body;
+      // Bot gate (optional; a no-op until TURNSTILE_SECRET is set).
+      if (!(await verifyTurnstile(b.turnstileToken, selectClientKey(req, env.INTERNAL_SHARED_SECRET), (m) => req.log.warn(m)))) {
+        return reply.code(403).send({ error: "verification_failed", code: "CAPTCHA_FAILED" });
+      }
       // A deleted account's placeholder domain is never a real address.
       if (isTombstoneEmail(b.email)) return reply.code(409).send({ error: "registration_failed", code: "CONFLICT" });
       const [user] = await db

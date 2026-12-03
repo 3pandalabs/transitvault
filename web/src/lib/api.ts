@@ -49,6 +49,7 @@ export class ApiError extends Error {
 // Errors whose `error` is a code rather than prose get human copy here.
 const MESSAGE_COPY: Record<string, string> = {
   registration_failed: "We couldn't create that account. If you already have one, sign in instead.",
+  verification_failed: "The “I'm human” check didn't pass. Please try it again.",
   invalid_credentials: "That email and password don't match.",
   invalid_or_expired_token: "This reset link has expired or was already used. Ask for a new one.",
   own_need: "This is your own post. People on the same flight can reach out to you.",
@@ -192,7 +193,7 @@ const enc = encodeURIComponent;
 
 // ---- auth / profile ----
 
-export const signup = (b: { email: string; password: string; name: string; phone: string }) =>
+export const signup = (b: { email: string; password: string; name: string; phone: string; turnstileToken?: string }) =>
   call<AuthResponse>("/auth/signup", { method: "POST", body: b, auth: false });
 export const login = (b: { email: string; password: string }) =>
   call<AuthResponse>("/auth/login", { method: "POST", body: b, auth: false });

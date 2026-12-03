@@ -52,8 +52,9 @@ export default function PrivacyPage() {
           </li>
           <li>
             <strong>Trips you post:</strong> the traveller&apos;s label (e.g. &ldquo;My mother&rdquo;), age if you give it,
-            languages they speak, the help they need and any notes, and the flights (flight numbers, airports, times). For an
-            &ldquo;I&apos;m flying&rdquo; post: your flights, languages and note.
+            languages they speak, the help they need and any notes, any assistance flags you tick (whether they use a
+            wheelchair, are a first-time flyer, or prefer a companion of a particular gender), and the flights (flight
+            numbers, airports, times). For an &ldquo;I&apos;m flying&rdquo; post: your flights, languages and note.
           </li>
           <li>
             <strong>Messages</strong> you send in conversations, and thank-you notes.
@@ -100,8 +101,9 @@ export default function PrivacyPage() {
       <Section id="shown" title="4. What other members see">
         <p>
           Trips are visible only to signed-in members. Other members see your <strong>first name</strong>, how many
-          families have thanked you, and the trip details you post. A shared preview link (<code>/n/…</code>) shows only the
-          traveller label, route, date, flights and languages, never age, notes, assistance or your name.
+          families have thanked you, and the trip details you post, including any assistance flags you ticked. A shared preview
+          link (<code>/n/…</code>) shows only the traveller label, route, date, flights and languages, never age, notes,
+          assistance details, assistance flags or your name.
         </p>
         <p>
           <strong>Your phone number and email address are never shown to other members.</strong> If you want to swap

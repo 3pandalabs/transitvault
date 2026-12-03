@@ -5,7 +5,7 @@ import { SITE_URL } from "@/lib/site";
 // Public, indexable URLs only: the landing page, the help/legal pages and the
 // route landing pages (/routes): country corridors and city pairs.
 export default function sitemap(): MetadataRoute.Sitemap {
-  const pages = ["/faq", "/support", "/contact", "/privacy", "/terms"];
+  const pages = ["/faq", "/safety", "/support", "/contact", "/privacy", "/terms"];
   const routes = ["/routes", ...CORRIDORS.map((c) => `/routes/${c.slug}`), ...CITY_ROUTES.map((r) => `/routes/${r.slug}`)];
   return [
     { url: SITE_URL, lastModified: new Date(), changeFrequency: "monthly", priority: 1 },

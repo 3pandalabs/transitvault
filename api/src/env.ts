@@ -22,6 +22,13 @@ const schema = z.object({
   // Optional: unset → GET /metrics answers 503 and nothing else changes.
   METRICS_TOKEN: optional,
 
+  // Bot protection on signup (api/ROUTES.md "Signup"): Cloudflare Turnstile.
+  // Unset TURNSTILE_SECRET → the check is disabled and signup is unchanged.
+  // TURNSTILE_HOSTNAMES is the comma-separated list of frontend hostnames
+  // siteverify must report (never localhost in production).
+  TURNSTILE_SECRET: optional,
+  TURNSTILE_HOSTNAMES: z.string().default("transitvault.3pandalabs.com"),
+
   // Mail: SMTP first (Gmail app password, port 587), the shared org gateway as
   // fallback. Both optional; every send fails soft.
   MAILER_URL: optional,

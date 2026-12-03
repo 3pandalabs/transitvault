@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { ErrorText, Field } from "@/components/common";
+import { Turnstile, turnstileEnabled } from "@/components/Turnstile";
 import { Button } from "@/components/ui/button";
 import { Input, PasswordInput } from "@/components/ui/input";
 import { ApiError, errorMessage, setTokens, signup } from "@/lib/api";
@@ -17,6 +18,9 @@ export default function SignupPage() {
   const [form, setForm] = useState({ name: "", email: "", phone: "", password: "" });
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [token, setToken] = useState<string | null>(null);
+  // Bump to re-render a fresh Turnstile widget after a failed submit.
+  const [widgetKey, setWidgetKey] = useState(0);
   const set = (k: keyof typeof form) => (e: React.ChangeEvent<HTMLInputElement>) =>
     setForm((f) => ({ ...f, [k]: e.target.value }));
 
@@ -27,10 +31,14 @@ export default function SignupPage() {
       setError("Enter your mobile number with country code, e.g. +919876543210.");
       return;
     }
+    if (turnstileEnabled && !token) {
+      setError("Please complete the “I'm human” check below.");
+      return;
+    }
     setBusy(true);
     setError(null);
     try {
-      const res = await signup({ ...form, phone });
+      const res = await signup({ ...form, phone, turnstileToken: token ?? undefined });
       setTokens(res.accessToken, res.refreshToken);
       router.push(next ?? "/needs");
     } catch (err) {
@@ -39,6 +47,9 @@ export default function SignupPage() {
           ? "Couldn't create that account. Try signing in instead."
           : errorMessage(err),
       );
+      // The token was spent; reset the widget for another try.
+      setToken(null);
+      setWidgetKey((k) => k + 1);
     } finally {
       setBusy(false);
     }
@@ -68,6 +79,7 @@ export default function SignupPage() {
             onChange={set("password")}
           />
         </Field>
+        <Turnstile key={widgetKey} action="signup" onToken={setToken} />
         <ErrorText>{error}</ErrorText>
         <p className="text-xs text-fg-muted">
           By creating an account you confirm you&apos;re 18 or over and agree to the{" "}
