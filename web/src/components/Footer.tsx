@@ -12,6 +12,7 @@ const LINKS = [
   { href: "/contact", label: "Contact us" },
   { href: "/privacy", label: "Privacy" },
   { href: "/terms", label: "Terms" },
+  { href: "/affiliate-disclosure", label: "Affiliate disclosure" },
 ];
 
 export function Footer() {
