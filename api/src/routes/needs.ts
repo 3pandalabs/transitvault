@@ -34,6 +34,9 @@ const needInput = z.object({
   notes: z.string().trim().max(2000).optional(),
   dateFlexDays: z.number().int().min(0).max(MAX_DATE_FLEX).optional(),
   ticketStatus: z.enum(["booked", "planning"]).optional(),
+  wheelchair: z.boolean().optional(),
+  firstTimeFlyer: z.boolean().optional(),
+  companionGender: z.enum(["any", "female", "male"]).optional(),
 });
 
 const withPoster = () => db.select({ post: needs, posterName: users.name }).from(needs).innerJoin(users, eq(users.id, needs.userId));

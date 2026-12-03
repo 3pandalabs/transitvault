@@ -32,7 +32,7 @@ function Board() {
           </Link>
         }
       />
-      <BoardFilters key={query} />
+      <BoardFilters key={query} flags />
       {needs.error ? (
         <LoadError error={needs.error} onRetry={needs.reload} />
       ) : !needs.data ? (

@@ -30,6 +30,9 @@ export default function EditNeed() {
           legs: n.legs,
           dateFlexDays: n.dateFlexDays,
           ticketStatus: n.ticketStatus,
+          wheelchair: n.wheelchair,
+          firstTimeFlyer: n.firstTimeFlyer,
+          companionGender: n.companionGender,
         }}
         onSubmit={async (input) => {
           await updateNeed(id, input);

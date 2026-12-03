@@ -105,32 +105,32 @@ const AUH = { iata: "AUH", city: "Abu Dhabi" };
 const DOH = { iata: "DOH", city: "Doha" };
 const SIN = { iata: "SIN", city: "Singapore" };
 
-const PAIRS: Pair[] = [
-  {
-    a: INDIA,
-    b: USA,
-    layovers: [FRA, MUC, LHR, CDG, AMS, IST, DXB, AUH, DOH],
-    airlines: ["Air India (non-stop)", "United", "American Airlines", "Lufthansa", "Emirates", "Qatar Airways", "Etihad", "British Airways", "Turkish Airlines"],
-  },
-  {
-    a: INDIA,
-    b: CANADA,
-    layovers: [LHR, FRA, AMS, IST, DXB, DOH],
-    airlines: ["Air India (non-stop)", "Air Canada (non-stop)", "Emirates", "Qatar Airways", "British Airways", "Lufthansa", "KLM"],
-  },
-  {
-    a: INDIA,
-    b: UK,
-    layovers: [DXB, DOH, AUH, IST, FRA],
-    airlines: ["Air India (non-stop)", "British Airways (non-stop)", "Virgin Atlantic (non-stop)", "Emirates", "Qatar Airways", "Etihad", "Lufthansa"],
-  },
-  {
-    a: INDIA,
-    b: AUSTRALIA,
-    layovers: [SIN, { iata: "KUL", city: "Kuala Lumpur" }, DXB, DOH],
-    airlines: ["Air India (non-stop)", "Qantas (non-stop)", "Singapore Airlines", "Malaysia Airlines", "Emirates", "Qatar Airways"],
-  },
-];
+const INDIA_USA: Pair = {
+  a: INDIA,
+  b: USA,
+  layovers: [FRA, MUC, LHR, CDG, AMS, IST, DXB, AUH, DOH],
+  airlines: ["Air India (non-stop)", "United", "American Airlines", "Lufthansa", "Emirates", "Qatar Airways", "Etihad", "British Airways", "Turkish Airlines"],
+};
+const INDIA_CANADA: Pair = {
+  a: INDIA,
+  b: CANADA,
+  layovers: [LHR, FRA, AMS, IST, DXB, DOH],
+  airlines: ["Air India (non-stop)", "Air Canada (non-stop)", "Emirates", "Qatar Airways", "British Airways", "Lufthansa", "KLM"],
+};
+const INDIA_UK: Pair = {
+  a: INDIA,
+  b: UK,
+  layovers: [DXB, DOH, AUH, IST, FRA],
+  airlines: ["Air India (non-stop)", "British Airways (non-stop)", "Virgin Atlantic (non-stop)", "Emirates", "Qatar Airways", "Etihad", "Lufthansa"],
+};
+const INDIA_AUSTRALIA: Pair = {
+  a: INDIA,
+  b: AUSTRALIA,
+  layovers: [SIN, { iata: "KUL", city: "Kuala Lumpur" }, DXB, DOH],
+  airlines: ["Air India (non-stop)", "Qantas (non-stop)", "Singapore Airlines", "Malaysia Airlines", "Emirates", "Qatar Airways"],
+};
+
+const PAIRS: Pair[] = [INDIA_USA, INDIA_CANADA, INDIA_UK, INDIA_AUSTRALIA];
 
 const slugify = (name: string) => name.replace(/^the /, "").toLowerCase().replace(/\s+/g, "-");
 
@@ -144,3 +144,54 @@ export const corridor = (slug: string) => CORRIDORS.find((c) => c.slug === slug)
 
 /** "India to the USA" */
 export const corridorLabel = (c: Corridor) => `${c.from.name} to ${c.to.name}`;
+
+// ---------------------------------------------------------------------------
+// City-pair pages (/routes/<city>-to-<city>, e.g. /routes/delhi-to-chicago).
+// A curated set of the busiest routes families fly, so the pages are specific
+// and useful, not thin auto-spun combinations. Each sits under a country
+// corridor, inheriting its layovers and airlines.
+// ---------------------------------------------------------------------------
+
+type City = { iata: string; city: string };
+
+export type CityRoute = {
+  slug: string;
+  from: City;
+  to: City;
+  /** The country corridor this city pair belongs to, for context + layovers. */
+  parent: Corridor;
+};
+
+/** Curated top city pairs. `from` is always the India-side city (pair.a). */
+const CITY_PAIRS: { from: City; to: City; pair: Pair }[] = [
+  { from: { iata: "DEL", city: "Delhi" }, to: { iata: "ORD", city: "Chicago" }, pair: INDIA_USA },
+  { from: { iata: "DEL", city: "Delhi" }, to: { iata: "JFK", city: "New York" }, pair: INDIA_USA },
+  { from: { iata: "DEL", city: "Delhi" }, to: { iata: "SFO", city: "San Francisco" }, pair: INDIA_USA },
+  { from: { iata: "DEL", city: "Delhi" }, to: { iata: "EWR", city: "Newark" }, pair: INDIA_USA },
+  { from: { iata: "BOM", city: "Mumbai" }, to: { iata: "JFK", city: "New York" }, pair: INDIA_USA },
+  { from: { iata: "BOM", city: "Mumbai" }, to: { iata: "EWR", city: "Newark" }, pair: INDIA_USA },
+  { from: { iata: "BLR", city: "Bengaluru" }, to: { iata: "SFO", city: "San Francisco" }, pair: INDIA_USA },
+  { from: { iata: "HYD", city: "Hyderabad" }, to: { iata: "ORD", city: "Chicago" }, pair: INDIA_USA },
+  { from: { iata: "MAA", city: "Chennai" }, to: { iata: "ORD", city: "Chicago" }, pair: INDIA_USA },
+  { from: { iata: "AMD", city: "Ahmedabad" }, to: { iata: "EWR", city: "Newark" }, pair: INDIA_USA },
+  { from: { iata: "DEL", city: "Delhi" }, to: { iata: "YYZ", city: "Toronto" }, pair: INDIA_CANADA },
+  { from: { iata: "BOM", city: "Mumbai" }, to: { iata: "YYZ", city: "Toronto" }, pair: INDIA_CANADA },
+  { from: { iata: "DEL", city: "Delhi" }, to: { iata: "YVR", city: "Vancouver" }, pair: INDIA_CANADA },
+  { from: { iata: "DEL", city: "Delhi" }, to: { iata: "LHR", city: "London" }, pair: INDIA_UK },
+  { from: { iata: "BOM", city: "Mumbai" }, to: { iata: "LHR", city: "London" }, pair: INDIA_UK },
+  { from: { iata: "DEL", city: "Delhi" }, to: { iata: "SYD", city: "Sydney" }, pair: INDIA_AUSTRALIA },
+  { from: { iata: "DEL", city: "Delhi" }, to: { iata: "MEL", city: "Melbourne" }, pair: INDIA_AUSTRALIA },
+];
+
+const corridorFor = (a: Endpoint, b: Endpoint) => corridor(`${slugify(a.name)}-to-${slugify(b.name)}`)!;
+
+/** Every city pair, both directions (e.g. `delhi-to-chicago` and `chicago-to-delhi`). */
+export const CITY_ROUTES: CityRoute[] = CITY_PAIRS.flatMap(({ from, to, pair }) => [
+  { slug: `${slugify(from.city)}-to-${slugify(to.city)}`, from, to, parent: corridorFor(pair.a, pair.b) },
+  { slug: `${slugify(to.city)}-to-${slugify(from.city)}`, from: to, to: from, parent: corridorFor(pair.b, pair.a) },
+]);
+
+export const cityRoute = (slug: string) => CITY_ROUTES.find((r) => r.slug === slug);
+
+/** "Delhi to Chicago" */
+export const cityRouteLabel = (r: CityRoute) => `${r.from.city} to ${r.to.city}`;

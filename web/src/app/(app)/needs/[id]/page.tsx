@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowLeft, CheckCircle2, HandHeart, Languages, MessageCircle, Pencil, RotateCcw, XCircle } from "lucide-react";
+import { ArrowLeft, CheckCircle2, HandHeart, Languages, MessageCircle, Pencil, Repeat2, RotateCcw, XCircle } from "lucide-react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useState } from "react";
@@ -8,7 +8,7 @@ import { ChipsInput, ErrorText, Field, LoadError, Loading, NeedStatusBadge, Page
 import { AirportHelpPanel } from "@/components/AirportHelp";
 import { Checklist } from "@/components/Checklist";
 import { ContactFlight } from "@/components/ContactFlight";
-import { LegsList, HiddenNotice, PersonLine, ThanksBadge, travelerLine } from "@/components/needs";
+import { AssistanceChips, LegsList, HiddenNotice, PersonLine, ThanksBadge, travelerLine } from "@/components/needs";
 import { normFlight } from "@/components/LegsEditor";
 import { BlockButton, ReportButton } from "@/components/Safety";
 import { ShareNeed } from "@/components/ShareNeed";
@@ -60,6 +60,11 @@ export default function NeedDetail() {
         <p className="mt-1 inline-flex items-center gap-1.5 text-fg-muted">
           <Languages className="size-4" /> Speaks {n.languages.join(", ")}
         </p>
+        {n.wheelchair || n.firstTimeFlyer || n.companionGender !== "any" ? (
+          <div className="mt-3 flex flex-wrap gap-1">
+            <AssistanceChips need={n} />
+          </div>
+        ) : null}
         {n.assistance ? (
           <div className="mt-4">
             <p className="text-sm font-medium">Help needed</p>
@@ -119,6 +124,9 @@ function OwnerPanel({ need, onChange, justPosted }: { need: Need; onChange: (n: 
           )}
           <Link href={`/needs/${need.id}/edit`} className={buttonVariants({ variant: "ghost" })}>
             <Pencil /> Edit
+          </Link>
+          <Link href={`/needs/new?from=${need.id}`} className={buttonVariants({ variant: "ghost" })}>
+            <Repeat2 /> Post return trip
           </Link>
         </div>
         {need.acceptedHelper ? (

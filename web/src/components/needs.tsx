@@ -1,11 +1,30 @@
 "use client";
 
-import { CheckCircle2, EyeOff, Heart, Languages, MessageCircle, Plane } from "lucide-react";
+import { Accessibility, CheckCircle2, EyeOff, Heart, Languages, MessageCircle, Plane, Sparkles, User } from "lucide-react";
 import Link from "next/link";
 import { date, route, wallDateTime } from "@/lib/format";
 import type { Leg, NeedSummary, PostedBy } from "@/lib/types";
 import { NeedStatusBadge } from "./common";
 import { Badge } from "./ui/badge";
+
+/** Structured-assistance chips (wheelchair, first-time flyer, companion gender). */
+export function AssistanceChips({ need }: { need: Pick<NeedSummary, "wheelchair" | "firstTimeFlyer" | "companionGender"> }) {
+  const chips: { label: string; icon: typeof Accessibility }[] = [];
+  if (need.wheelchair) chips.push({ label: "Wheelchair", icon: Accessibility });
+  if (need.firstTimeFlyer) chips.push({ label: "First-time flyer", icon: Sparkles });
+  if (need.companionGender === "female") chips.push({ label: "Prefers female companion", icon: User });
+  if (need.companionGender === "male") chips.push({ label: "Prefers male companion", icon: User });
+  if (!chips.length) return null;
+  return (
+    <>
+      {chips.map((c) => (
+        <Badge key={c.label} variant="muted">
+          <c.icon className="size-3.5" /> {c.label}
+        </Badge>
+      ))}
+    </>
+  );
+}
 
 /** "Thanked by 3 families"; nothing when nobody has yet. */
 export function ThanksBadge({ count }: { count: number }) {
@@ -125,6 +144,11 @@ export function NeedCard({ need, showStatus = false }: { need: NeedSummary; show
           </span>
         ) : null}
       </div>
+      {need.wheelchair || need.firstTimeFlyer || need.companionGender !== "any" ? (
+        <div className="mt-2 flex flex-wrap gap-1">
+          <AssistanceChips need={need} />
+        </div>
+      ) : null}
     </Link>
   );
 }

@@ -9,6 +9,7 @@ export type Leg = { flightNumber: string; from: string; to: string; departsAt: s
 
 export type NeedStatus = "open" | "found" | "closed";
 export type TicketStatus = "booked" | "planning";
+export type CompanionGender = "any" | "female" | "male";
 
 export type NeedInput = {
   travelerLabel: string;
@@ -21,6 +22,12 @@ export type NeedInput = {
   dateFlexDays?: number;
   /** Default "booked"; "planning" = the dates aren't final yet. */
   ticketStatus?: TicketStatus;
+  /** Traveller uses / needs a wheelchair. */
+  wheelchair?: boolean;
+  /** First time flying, or new to airports. */
+  firstTimeFlyer?: boolean;
+  /** Preferred gender of the companion, if any (default "any"). */
+  companionGender?: CompanionGender;
 };
 
 export type NeedPatch = Partial<NeedInput> & { status?: NeedStatus };
@@ -36,6 +43,9 @@ export type NeedSummary = {
   travelDate: string;
   dateFlexDays: number;
   ticketStatus: TicketStatus;
+  wheelchair: boolean;
+  firstTimeFlyer: boolean;
+  companionGender: CompanionGender;
   origin: string;
   destination: string;
   layovers: string[];

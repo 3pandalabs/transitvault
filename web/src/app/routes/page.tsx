@@ -1,8 +1,9 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { A, LegalPage } from "@/components/LegalPage";
+import { A, LegalPage, Section } from "@/components/LegalPage";
+import { RouteFaq } from "@/components/RouteFaq";
 import { buttonVariants } from "@/components/ui/button";
-import { CORRIDORS, corridorLabel } from "@/lib/corridors";
+import { CITY_ROUTES, CORRIDORS, cityRouteLabel, corridorLabel } from "@/lib/corridors";
 
 // Index of the public route landing pages (/routes/<slug>). Static.
 
@@ -49,6 +50,19 @@ export default function RoutesPage() {
           </li>
         ))}
       </ul>
+      <Section id="cities" title="Popular city pairs">
+        <p className="flex flex-wrap gap-x-2 gap-y-1">
+          {CITY_ROUTES.map((r, i) => (
+            <span key={r.slug}>
+              {i > 0 ? "· " : ""}
+              <A href={`/routes/${r.slug}`}>{cityRouteLabel(r)}</A>
+            </span>
+          ))}
+        </p>
+      </Section>
+
+      <RouteFaq label="India to the USA, Canada, the UK or Australia" />
+
       <p className="flex flex-wrap gap-2">
         <Link href="/signup?next=%2Fneeds%2Fnew" className={buttonVariants({ size: "lg" })}>
           Post your parent&apos;s flight

@@ -13,6 +13,7 @@ export type Leg = { flightNumber: string; from: string; to: string; departsAt: s
 
 export const needStatus = pgEnum("need_status", ["open", "found", "closed"]);
 export const ticketStatus = pgEnum("ticket_status", ["booked", "planning"]);
+export const companionGenderPref = pgEnum("companion_gender_pref", ["any", "female", "male"]);
 export const flightStatus = pgEnum("flight_status", ["open", "closed"]);
 export const reportTarget = pgEnum("report_target", ["need", "flight", "user"]);
 export const reportReason = pgEnum("report_reason", ["spam", "inappropriate", "scam", "other"]);
@@ -87,6 +88,11 @@ export const needs = pgTable(
     languages: text("languages").array().notNull(),
     assistance: text("assistance"),
     notes: text("notes"),
+    // Structured assistance flags (api/ROUTES.md "Needs"): quick, filterable
+    // facts alongside the free-text `assistance`. Shown as card chips.
+    wheelchair: boolean("wheelchair").notNull().default(false),
+    firstTimeFlyer: boolean("first_time_flyer").notNull().default(false),
+    companionGender: companionGenderPref("companion_gender").notNull().default("any"),
     // Legs (with times) are the source; the flat columns are derived from them
     // (lib/legs.ts) and indexed for the Phase 2 filters.
     legs: jsonb("legs").$type<Leg[]>().notNull(),
@@ -140,6 +146,9 @@ export const conversations = pgTable(
     // The poster's thank-you, once (POST /conversations/:id/thanks).
     thankedAt: ts("thanked_at"),
     thankNote: text("thank_note"),
+    // "You offered to help X tomorrow" — sent once per conversation, the day
+    // before the trip departs (api/ROUTES.md "Nudges").
+    helperReminderAt: ts("helper_reminder_at"),
     // Paid help: the helper is "helping for free" and wants no thank-you
     // credit. Changeable until the reward is released.
     rewardDeclined: boolean("reward_declined").notNull().default(false),

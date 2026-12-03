@@ -4,7 +4,7 @@ import { ShieldAlert } from "lucide-react";
 import { useState } from "react";
 import { errorMessage } from "@/lib/api";
 import { useAction } from "@/lib/hooks";
-import type { Leg, NeedInput, TicketStatus } from "@/lib/types";
+import type { CompanionGender, Leg, NeedInput, TicketStatus } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { ChipsInput, ErrorText, Field, Panel, PanelTitle } from "./common";
 import { emptyLeg, legsProblem, LegsEditor } from "./LegsEditor";
@@ -60,6 +60,9 @@ export function NeedForm({
   const [legs, setLegs] = useState<Leg[]>(initial?.legs ?? [emptyLeg()]);
   const [ticketStatus, setTicketStatus] = useState<TicketStatus>(initial?.ticketStatus ?? "booked");
   const [dateFlexDays, setDateFlexDays] = useState(initial?.dateFlexDays ?? 0);
+  const [wheelchair, setWheelchair] = useState(initial?.wheelchair ?? false);
+  const [firstTimeFlyer, setFirstTimeFlyer] = useState(initial?.firstTimeFlyer ?? false);
+  const [companionGender, setCompanionGender] = useState<CompanionGender>(initial?.companionGender ?? "any");
   const save = useAction();
 
   const connecting = legs.length > 1;
@@ -86,6 +89,9 @@ export function NeedForm({
         legs,
         dateFlexDays,
         ticketStatus,
+        wheelchair,
+        firstTimeFlyer,
+        companionGender,
       });
     }, errorMessage);
   }
@@ -121,6 +127,40 @@ export function NeedForm({
               placeholder="e.g. Needs a wheelchair at Frankfurt, help with the immigration form, doesn't read English."
               value={assistance}
               onChange={(e) => setAssistance(e.target.value)}
+            />
+          </Field>
+          <Field label="Quick flags (optional)" hint="These show as chips on your post and let helpers filter the board.">
+            <div className="space-y-2.5">
+              <label className="flex items-start gap-2 text-sm">
+                <input
+                  type="checkbox"
+                  className="mt-0.5 size-4 accent-[var(--accent)]"
+                  checked={wheelchair}
+                  onChange={(e) => setWheelchair(e.target.checked)}
+                />
+                <span>Uses / needs a wheelchair</span>
+              </label>
+              <label className="flex items-start gap-2 text-sm">
+                <input
+                  type="checkbox"
+                  className="mt-0.5 size-4 accent-[var(--accent)]"
+                  checked={firstTimeFlyer}
+                  onChange={(e) => setFirstTimeFlyer(e.target.checked)}
+                />
+                <span>First time flying, or new to airports</span>
+              </label>
+            </div>
+          </Field>
+          <Field label="Companion preference (optional)" hint="Many families are more comfortable with a companion of a particular gender. Optional — most posts leave this open.">
+            <PillGroup
+              ariaLabel="Preferred companion gender"
+              value={companionGender}
+              onChange={setCompanionGender}
+              options={[
+                { value: "any", label: "No preference" },
+                { value: "female", label: "Female companion" },
+                { value: "male", label: "Male companion" },
+              ]}
             />
           </Field>
         </div>

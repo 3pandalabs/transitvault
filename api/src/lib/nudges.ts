@@ -4,8 +4,9 @@ import { db } from "../db/index.js";
 import { conversations, needs, users } from "../db/schema.js";
 import { env } from "../env.js";
 import { assistMailBlock } from "./assist.js";
-import { noHelperEmailDue, travelerPhrase } from "./landing.js";
+import { departureSchedule, noHelperEmailDue, travelerPhrase } from "./landing.js";
 import { sendMail, simpleMail } from "./mailer.js";
+import { blockedWith } from "./social.js";
 
 // The two poster nudges (api/ROUTES.md "Nudges"). Hourly, in the API process:
 // plain idempotent DB sweeps, like BorrowVault's worker sweeps. A conditional
@@ -94,18 +95,82 @@ export function noHelperMail(
   );
 }
 
-export async function sweepNudges(log: FastifyBaseLogger): Promise<{ noHelper: number; nudged: number }> {
+/**
+ * "You offered to help <traveller> — the trip is coming up": to the helper on
+ * each conversation, once, in the last 24 h before the first leg departs
+ * (api/ROUTES.md "Nudges"). It prevents silent no-shows. The query narrows to
+ * travel dates around today; `departureSchedule` (lib/landing.ts) gives the
+ * precise window. A conditional claim on `helper_reminder_at` sends it once.
+ */
+export async function remindHelpers(log: FastifyBaseLogger, now = new Date()): Promise<number> {
+  const rows = await db
+    .select({
+      convId: conversations.id,
+      helperId: conversations.helperId,
+      helperEmail: users.email,
+      posterId: needs.userId,
+      travelerLabel: needs.travelerLabel,
+      origin: needs.origin,
+      destination: needs.destination,
+      flightNumbers: needs.flightNumbers,
+      travelDate: needs.travelDate,
+      legs: needs.legs,
+    })
+    .from(conversations)
+    .innerJoin(needs, eq(needs.id, conversations.needId))
+    .innerJoin(users, eq(users.id, conversations.helperId))
+    .where(
+      and(
+        eq(needs.status, "open"),
+        isNull(needs.hiddenAt),
+        isNull(conversations.helperReminderAt),
+        isNull(users.deletedAt),
+        between(needs.travelDate, isoDate(now.getTime() - 2 * DAY_MS), isoDate(now.getTime() + 2 * DAY_MS)),
+      ),
+    )
+    .limit(500);
+  const mails = [];
+  for (const r of rows) {
+    const untilDeparture = departureSchedule(r.legs).departsAt.getTime() - now.getTime();
+    if (untilDeparture <= 0 || untilDeparture > DAY_MS) continue;
+    // Either party may have blocked the other since reaching out.
+    if ((await blockedWith(r.posterId)).has(r.helperId)) continue;
+    // Claim it; the conditional makes the reminder go out once.
+    const [claimed] = await db
+      .update(conversations)
+      .set({ helperReminderAt: new Date() })
+      .where(and(eq(conversations.id, r.convId), isNull(conversations.helperReminderAt)))
+      .returning({ id: conversations.id });
+    if (!claimed) continue;
+    const who = r.travelerLabel.charAt(0).toLowerCase() + r.travelerLabel.slice(1);
+    mails.push(
+      simpleMail(
+        r.helperEmail,
+        `Reminder: you offered to help on ${r.origin} → ${r.destination}`,
+        `The trip is coming up. You offered to help ${who} (${r.flightNumbers.join(", ")}, ${r.origin} → ${r.destination}, ${r.travelDate}). ` +
+          `Open the conversation to confirm where and when you'll meet — a quick message means a lot to a family trusting you with someone flying alone. ` +
+          `Thank you, and safe travels.`,
+        `/messages/${r.convId}`,
+      ),
+    );
+  }
+  await sendMail(mails, (m) => log.info(m));
+  return mails.length;
+}
+
+export async function sweepNudges(log: FastifyBaseLogger): Promise<{ noHelper: number; nudged: number; helperReminders: number }> {
   // "Sorry" first, so a need never gets both in one sweep.
   const noHelper = await emailNoHelperNeeds(log);
   const nudged = await nudgeStaleNeeds(log);
-  return { noHelper, nudged };
+  const helperReminders = await remindHelpers(log);
+  return { noHelper, nudged, helperReminders };
 }
 
 export function startNudges(log: FastifyBaseLogger): void {
   const tick = () => {
     void sweepNudges(log)
       .then((c) => {
-        if (c.noHelper || c.nudged) log.info(c, "nudge sweep");
+        if (c.noHelper || c.nudged || c.helperReminders) log.info(c, "nudge sweep");
       })
       .catch((err) => log.warn({ err }, "nudge sweep failed"));
   };
