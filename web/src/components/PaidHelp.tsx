@@ -4,7 +4,7 @@ import { BadgeCheck, CreditCard, Gift, HandHeart, Info, ThumbsDown, ThumbsUp } f
 import { useEffect, useState } from "react";
 import { acceptHelper, answerOutcome, errorMessage, getConversation, getCredits, getPaymentsConfig, setRewardDeclined } from "@/lib/api";
 import { dateTime } from "@/lib/format";
-import { useAction, useAsync } from "@/lib/hooks";
+import { isInAndroidApp, useAction, useAsync } from "@/lib/hooks";
 import type { Conversation, Credits, PaymentsConfig } from "@/lib/types";
 import { ErrorText, LoadError, Loading, Panel, PanelTitle } from "./common";
 import { Button } from "./ui/button";
@@ -15,7 +15,13 @@ import { Button } from "./ui/button";
 export const money = (cents: number) => `$${(cents / 100).toFixed(cents % 100 ? 2 : 0)}`;
 
 export function usePaymentsConfig(): PaymentsConfig | undefined {
-  return useAsync(getPaymentsConfig, "payments-config").data;
+  const config = useAsync(getPaymentsConfig, "payments-config").data;
+  // Paid help is web-only. Inside the Android app, force payments off so the
+  // whole Stripe flow (accept-and-pay, pricing card, credit, FAQ) stays hidden
+  // and in-app purchases don't run through Google Play billing. Every paid
+  // surface derives its visibility from `enabled`, so this is the single gate.
+  if (config && isInAndroidApp()) return { ...config, enabled: false };
+  return config;
 }
 
 /** The one-line "what this is and isn't" copy, shown wherever money is mentioned. */

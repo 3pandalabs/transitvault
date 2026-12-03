@@ -94,3 +94,26 @@ export function useQueryParam(name: string): string | null {
     () => null,
   );
 }
+
+/**
+ * True when the site is running inside our Android TWA (package
+ * com.threepandalabs.transitvault), which always loads with an
+ * `android-app://<package>` document.referrer (the custom-tabs fallback does
+ * too). Persisted to sessionStorage because the referrer is only reliable on
+ * the initial document and is lost after a hard reload on a deep link.
+ *
+ * Used to keep paid help web-only: the Stripe flow is hidden in the app so
+ * in-app purchases stay off Google Play billing. Plain function, not a hook —
+ * false during SSR, so callers must only branch on it once client data exists.
+ */
+export function isInAndroidApp(): boolean {
+  if (typeof window === "undefined") return false;
+  const fromReferrer = document.referrer.startsWith("android-app://com.threepandalabs.transitvault");
+  try {
+    if (sessionStorage.getItem("tv-app") === "1") return true;
+    if (fromReferrer) sessionStorage.setItem("tv-app", "1");
+  } catch {
+    // sessionStorage can throw in private modes; fall back to the referrer.
+  }
+  return fromReferrer;
+}
