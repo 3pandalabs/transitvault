@@ -6,6 +6,7 @@ import { markUserDeleted, requireAuth } from "../auth/plugin.js";
 import { verifySecret } from "../auth/password.js";
 import { db } from "../db/index.js";
 import { users } from "../db/schema.js";
+import { env } from "../env.js";
 import { blockersFor, deleteAccount } from "../lib/accountDeletion.js";
 import { forbidden, notFound } from "../lib/errors.js";
 import { creditBalance } from "../lib/payments.js";
@@ -14,8 +15,11 @@ import { phoneSchema } from "./auth.js";
 
 // GET/PATCH /me and account deletion (api/ROUTES.md "Me").
 
+/** True when this user's email is in the ADMIN_EMAILS allowlist (api/ROUTES.md "Admin"). */
+export const isAdminEmail = (email: string) => env.ADMIN_EMAILS.includes(email.trim().toLowerCase());
+
 export function userView(u: typeof users.$inferSelect) {
-  return { id: u.id, email: u.email, name: u.name, phone: u.phone, alertsEnabled: u.alertsEnabled, createdAt: u.createdAt };
+  return { id: u.id, email: u.email, name: u.name, phone: u.phone, alertsEnabled: u.alertsEnabled, isAdmin: isAdminEmail(u.email), createdAt: u.createdAt };
 }
 
 export { firstName } from "../lib/deletion.js";
