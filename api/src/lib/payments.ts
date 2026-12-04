@@ -11,17 +11,19 @@ import { assistMailBlock } from "./assist.js";
 import { choiceMail, sendMail, simpleMail, type Mail } from "./mailer.js";
 import { firstName } from "./posts.js";
 import { isBlocked } from "./social.js";
-import { createCheckoutSession, createRefund, type StripeConfig, type StripeEvent } from "./stripe.js";
+import { chargeOffSession, createCheckoutSession, createSetupSession, getSetupIntent, type StripeConfig, type StripeEvent } from "./stripe.js";
 
-// Paid help (api/ROUTES.md "Paid help").
+// Paid help (api/ROUTES.md "Paid help"). CHARGE ON SUCCESS: no money moves until
+// a trip is confirmed helped.
 //
-//   accept (poster) ──► pending_payment ──(Stripe webhook, or credit covers it)──► confirmed
-//         │                    └──(session expired / abandoned)──► cancelled, credit restored
+//   accept (poster) ──► pending_payment ──(setup webhook: card saved, or credit covers it)──► confirmed
+//         │                    └──(setup session expired / abandoned)──► cancelled (nothing to refund)
+//         └──(helper withdraws, before resolution)──► cancelled, need re-opens, poster emailed
 //   last leg lands + 4 h ──► email poster "Did <helper> help?" (Yes / No)
-//         Yes, or no answer in 48 h ──► helper gets $5 credit (unless they declined it)
-//         No ──► the whole $10 comes back as TransitVault credit (not a card refund:
-//                Stripe keeps its fee on refunds), no helper credit, +1 strike on the helper.
-//                A card refund of the cash part is an ops-only action (refundToCard).
+//         Yes, or no answer in 48 h ──► charge the saved card $10 (minus credit) off-session;
+//                helper gets $5 credit (unless they declined it). Charge failed ──► email a
+//                one-click Stripe pay link; `chargeError` stays set until it's paid.
+//         No ──► NOTHING is charged (no card ever hit), no helper credit, +1 strike on the helper.
 //
 // Everything is idempotent conditional updates, so the hourly sweep, webhook
 // retries and double clicks can overlap safely. Every email is fail-soft.
@@ -74,6 +76,10 @@ export async function creditSummary(userId: string) {
 
 export function acceptanceView(a: Acceptance, viewerId: string, rewardDeclined: boolean, rewardCreditedCents: number) {
   const isPoster = a.posterId === viewerId;
+  // The poster still owes the card part when success charged nothing yet:
+  // either the card setup is open (pending), or the off-session charge failed
+  // and a recovery pay link is outstanding.
+  const paymentOutstanding = isPoster && a.cashCents > 0 && !a.chargedAt && (a.status === "pending_payment" || (a.status === "confirmed" && a.outcome === "helped"));
   return {
     id: a.id,
     status: a.status,
@@ -81,6 +87,7 @@ export function acceptanceView(a: Acceptance, viewerId: string, rewardDeclined: 
     // The poster's payment is theirs to see; the helper sees the reward side.
     creditAppliedCents: isPoster ? a.creditAppliedCents : null,
     cashCents: isPoster ? a.cashCents : null,
+    // Only the resumable setup link (30-min window). The recovery pay link is minted on demand via payFee.
     checkoutUrl: isPoster && a.status === "pending_payment" ? a.checkoutUrl : null,
     confirmedAt: a.confirmedAt,
     landsAt: a.landsAt,
@@ -91,6 +98,8 @@ export function acceptanceView(a: Acceptance, viewerId: string, rewardDeclined: 
     rewardDeclined,
     rewardReleasedAt: a.rewardReleasedAt,
     rewardCreditedCents,
+    chargedAt: isPoster ? a.chargedAt : null,
+    paymentOutstanding,
     refundedAt: isPoster ? a.refundedAt : null,
   };
 }
@@ -123,16 +132,17 @@ async function insertCredit(q: DbOrTx, v: typeof creditEntries.$inferInsert) {
   await q.insert(creditEntries).values(v).onConflictDoNothing();
 }
 
-/** pending_payment → cancelled, giving back any credit it spent. Idempotent. */
+/**
+ * pending_payment → cancelled (abandoned/expired card setup). Nothing to refund:
+ * charge-on-success means no money moved. Idempotent.
+ */
 async function cancelPending(q: DbOrTx, a: Acceptance): Promise<boolean> {
   const [done] = await q
     .update(helperAcceptances)
-    .set({ status: "cancelled", updatedAt: new Date() })
+    .set({ status: "cancelled", cancelledBy: "system", cancelledAt: new Date(), updatedAt: new Date() })
     .where(and(eq(helperAcceptances.id, a.id), eq(helperAcceptances.status, "pending_payment")))
     .returning({ id: helperAcceptances.id });
-  if (!done) return false;
-  await insertCredit(q, { userId: a.posterId, amountCents: a.creditAppliedCents, reason: "fee_restored", needId: a.needId, acceptanceId: a.id });
-  return true;
+  return Boolean(done);
 }
 
 /**
@@ -170,13 +180,17 @@ export async function acceptHelper(o: { conversationId: string; posterId: string
       if (existing.status === "confirmed") throw conflict("helper_already_confirmed");
       const age = now - existing.createdAt.getTime();
       if (age < CHECKOUT_TTL_MS + MINUTE) {
-        // Still payable: same helper → resume the same checkout; another → wait.
-        if (existing.conversationId === row.c.id && existing.checkoutUrl) return { acceptance: existing, resumed: true };
+        // Setup still open: same helper → resume the same page; another → wait.
+        if (existing.conversationId === row.c.id && existing.checkoutUrl) return { acceptance: existing, resumed: true, coversWithCredit: false };
         throw conflict("acceptance_pending");
       }
       await cancelPending(tx, existing);
     }
-    const { creditAppliedCents, cashCents } = splitFee(await creditBalance(o.posterId, tx));
+    // No money moves now. Record a tentative full-cash split (the real credit
+    // split is computed when the card is charged on success); nothing is
+    // deducted here. If the poster's credit already covers the whole fee we can
+    // skip the card and confirm at once.
+    const coversWithCredit = (await creditBalance(o.posterId, tx)) >= FEE_CENTS;
     const [a] = await tx
       .insert(helperAcceptances)
       .values({
@@ -185,17 +199,17 @@ export async function acceptHelper(o: { conversationId: string; posterId: string
         posterId: o.posterId,
         helperId: row.c.helperId,
         feeCents: FEE_CENTS,
-        creditAppliedCents,
-        cashCents,
+        creditAppliedCents: 0,
+        cashCents: FEE_CENTS,
       })
       .returning();
-    await insertCredit(tx, { userId: o.posterId, amountCents: -creditAppliedCents, reason: "fee_applied", needId: row.n.id, acceptanceId: a.id });
-    return { acceptance: a, resumed: false };
+    return { acceptance: a, resumed: false, coversWithCredit };
   });
 
   const a = result.acceptance;
   if (result.resumed) return { checkoutUrl: a.checkoutUrl };
-  if (a.cashCents === 0) {
+  if (result.coversWithCredit) {
+    // Credit covers it: confirm with no card (the fee is settled from credit on success).
     await confirmAcceptance(a.id, null, o.log);
     return { checkoutUrl: null };
   }
@@ -204,24 +218,22 @@ export async function acceptHelper(o: { conversationId: string; posterId: string
   try {
     if (!cfg) throw new Error("stripe not configured");
     const back = `${env.WEB_ORIGIN}/messages/${row.c.id}`;
-    const session = await createCheckoutSession(cfg, {
+    const session = await createSetupSession(cfg, {
       acceptanceId: a.id,
-      amountCents: a.cashCents,
       currency: CURRENCY,
-      productName: `TransitVault helper fee: ${row.n.origin} → ${row.n.destination}, ${row.n.travelDate}`,
       customerEmail: row.email,
       successUrl: `${back}?paid=1`,
       cancelUrl: `${back}?paid=0`,
       expiresAt: new Date(now + CHECKOUT_TTL_MS),
     });
-    if (!session.url) throw new Error("checkout session has no url");
+    if (!session.url) throw new Error("setup session has no url");
     await db
       .update(helperAcceptances)
       .set({ stripeSessionId: session.id, checkoutUrl: session.url, updatedAt: new Date() })
       .where(eq(helperAcceptances.id, a.id));
     return { checkoutUrl: session.url };
   } catch (err) {
-    o.log.error({ err }, "stripe checkout failed");
+    o.log.error({ err }, "stripe setup session failed");
     await db.transaction((tx) => cancelPending(tx, a));
     throw unavailable("payment_unavailable");
   }
@@ -242,8 +254,16 @@ function mailSoft(mails: Mail[], log: FastifyBaseLogger) {
   void sendMail(mails, (m) => log.info(m)).catch((err) => log.warn({ err }, "paid-help mail failed"));
 }
 
-/** pending_payment → confirmed; the need becomes `found`. Idempotent: false if it wasn't pending. */
-export async function confirmAcceptance(id: string, paymentIntentId: string | null, log: FastifyBaseLogger): Promise<boolean> {
+/**
+ * pending_payment → confirmed; the need becomes `found`. The card (if any) is
+ * saved for the on-success charge; NOTHING is charged here. Idempotent: false if
+ * it wasn't pending. `card` is null when the poster's credit covers the full fee.
+ */
+export async function confirmAcceptance(
+  id: string,
+  card: { customerId: string; paymentMethodId: string } | null,
+  log: FastifyBaseLogger,
+): Promise<boolean> {
   const [a0] = await db.select().from(helperAcceptances).where(eq(helperAcceptances.id, id)).limit(1);
   if (!a0) return false;
   const [n] = await db.select().from(needs).where(eq(needs.id, a0.needId)).limit(1);
@@ -255,8 +275,8 @@ export async function confirmAcceptance(id: string, paymentIntentId: string | nu
       .set({
         status: "confirmed",
         confirmedAt: now,
-        paidAt: a0.cashCents > 0 ? now : null,
-        stripePaymentIntentId: paymentIntentId,
+        stripeCustomerId: card?.customerId ?? null,
+        stripePaymentMethodId: card?.paymentMethodId ?? null,
         landsAt,
         feedbackDueAt,
         updatedAt: now,
@@ -272,16 +292,15 @@ export async function confirmAcceptance(id: string, paymentIntentId: string | nu
   const { poster, helper } = await people(confirmed);
   const [conv] = await db.select({ declined: conversations.rewardDeclined }).from(conversations).where(eq(conversations.id, confirmed.conversationId)).limit(1);
   const trip = `${n.travelerLabel.toLowerCase()} on ${n.origin} → ${n.destination} (${n.flightNumbers.join(", ")}, ${n.travelDate})`;
-  const paid =
-    confirmed.cashCents > 0
-      ? `You paid ${dollars(confirmed.cashCents)} by card${confirmed.creditAppliedCents ? ` and ${dollars(confirmed.creditAppliedCents)} from your TransitVault credit` : ""}.`
-      : `Your TransitVault credit covered the ${dollars(confirmed.feeCents)} fee.`;
+  const charge = card
+    ? `Your card is saved — you'll be charged ${dollars(confirmed.feeCents)} only if you confirm they helped (less any TransitVault credit).`
+    : `Your TransitVault credit will cover the ${dollars(confirmed.feeCents)} fee when you confirm they helped.`;
   mailSoft(
     [
       simpleMail(
         poster.email,
         `${firstName(helper.name)} is confirmed as the helper for ${n.origin} → ${n.destination}`,
-        `${firstName(helper.name)} is confirmed as the helper for ${trip}. ${paid} After the flight lands we'll ask you whether they helped; if they didn't show, the fee comes back as TransitVault credit.`,
+        `${firstName(helper.name)} is confirmed as the helper for ${trip}. ${charge} You're not charged now, and nothing is charged if they don't show.`,
         `/messages/${confirmed.conversationId}`,
         assistMailBlock(n, n.id, env.PUBLIC_API_URL),
       ),
@@ -318,22 +337,35 @@ export async function handleStripeEvent(event: StripeEvent, log: FastifyBaseLogg
   const obj = event.data?.object;
   if (!obj) return "ignored";
   if (event.type === "checkout.session.completed" || event.type === "checkout.session.async_payment_succeeded") {
-    if (obj.payment_status !== "paid" && obj.payment_status !== "no_payment_required") return "not_paid";
     const a = await acceptanceForSession(obj);
     if (!a) {
-      log.warn({ session: obj.id }, "stripe: paid session for an unknown acceptance");
+      log.warn({ session: obj.id }, "stripe: completed session for an unknown acceptance");
       return "unknown";
     }
-    const pi = obj.payment_intent ?? null;
-    if (a.status === "pending_payment") return (await confirmAcceptance(a.id, pi, log)) ? "confirmed" : "noop";
-    if (a.status === "cancelled" && pi && !a.refundedAt) {
-      // Paid after we gave up on it (shouldn't happen: sessions expire first). Give the money back.
-      log.warn({ acceptance: a.id }, "stripe: payment for a cancelled acceptance, refunding");
-      await db.update(helperAcceptances).set({ stripePaymentIntentId: pi }).where(eq(helperAcceptances.id, a.id));
-      await refund({ ...a, stripePaymentIntentId: pi }, log);
-      return "refunded";
+    // Setup mode: a card was saved. Store it and confirm the acceptance.
+    if (obj.mode === "setup") {
+      if (a.status !== "pending_payment") return "noop";
+      const cfg = stripeCfg();
+      let customerId = obj.customer ?? null;
+      let paymentMethodId: string | null = null;
+      if (cfg && obj.setup_intent) {
+        try {
+          const si = await getSetupIntent(cfg, obj.setup_intent);
+          customerId = customerId ?? si.customer;
+          paymentMethodId = si.payment_method;
+        } catch (err) {
+          log.error({ err, acceptance: a.id }, "stripe: could not read setup intent");
+        }
+      }
+      if (!customerId || !paymentMethodId) {
+        log.warn({ acceptance: a.id }, "stripe: setup completed without a usable card");
+        return "no_card";
+      }
+      return (await confirmAcceptance(a.id, { customerId, paymentMethodId }, log)) ? "confirmed" : "noop";
     }
-    return "noop";
+    // Payment mode: a recovery pay link for a failed on-success charge.
+    if (obj.payment_status !== "paid" && obj.payment_status !== "no_payment_required") return "not_paid";
+    return (await markCharged(a.id, obj.payment_intent ?? null)) ? "charged" : "noop";
   }
   if (event.type === "checkout.session.expired") {
     const a = await acceptanceForSession(obj);
@@ -341,62 +373,6 @@ export async function handleStripeEvent(event: StripeEvent, log: FastifyBaseLogg
     return "noop";
   }
   return "ignored";
-}
-
-// ---- refunds ---------------------------------------------------------------
-
-async function refund(a: Acceptance, log: FastifyBaseLogger): Promise<boolean> {
-  const cfg = stripeCfg();
-  const fail = async (msg: string) => {
-    log.error({ acceptance: a.id, msg }, "refund failed");
-    await db.update(helperAcceptances).set({ refundError: msg.slice(0, 500), updatedAt: new Date() }).where(eq(helperAcceptances.id, a.id));
-    return false;
-  };
-  if (!a.stripePaymentIntentId) return fail("no payment intent recorded");
-  if (!cfg) return fail("STRIPE_SECRET_KEY not set");
-  try {
-    const r = await createRefund(cfg, { paymentIntentId: a.stripePaymentIntentId, acceptanceId: a.id });
-    await db
-      .update(helperAcceptances)
-      .set({ refundedAt: new Date(), stripeRefundId: r.id, refundError: null, updatedAt: new Date() })
-      .where(eq(helperAcceptances.id, a.id));
-    return true;
-  } catch (err) {
-    return fail(String(err));
-  }
-}
-
-/**
- * Ops only (POST /ops/acceptances/:id/card-refund): a poster who reported a
- * no-show asked for their card money back instead of credit. Takes the cash
- * part back out of their credit (a `card_refund` entry, once per acceptance,
- * so it can't be refunded twice) and refunds it to the card via Stripe.
- */
-export async function refundToCard(id: string, log: FastifyBaseLogger) {
-  const [a] = await db.select().from(helperAcceptances).where(eq(helperAcceptances.id, id)).limit(1);
-  if (!a) throw notFound();
-  if (a.outcome !== "no_show") throw conflict("not_a_no_show");
-  if (a.cashCents <= 0 || !a.stripePaymentIntentId) throw conflict("nothing_paid_by_card");
-  if (a.refundedAt) throw conflict("already_refunded");
-  if (!stripeCfg()) throw unavailable("payments_not_configured");
-  const reversed = await db.transaction(async (tx) => {
-    await tx.execute(sql`select id from users where id = ${a.posterId} for update`);
-    if ((await creditBalance(a.posterId, tx)) < a.cashCents) throw conflict("credit_already_spent");
-    const [e] = await tx
-      .insert(creditEntries)
-      .values({ userId: a.posterId, amountCents: -a.cashCents, reason: "card_refund", needId: a.needId, acceptanceId: a.id })
-      .onConflictDoNothing()
-      .returning({ id: creditEntries.id });
-    return e;
-  });
-  if (!reversed) throw conflict("already_refunded");
-  if (!(await refund(a, log))) {
-    // Give the credit back so the poster isn't left with neither.
-    await db.delete(creditEntries).where(eq(creditEntries.id, reversed.id));
-    throw unavailable("refund_failed");
-  }
-  const [done] = await db.select().from(helperAcceptances).where(eq(helperAcceptances.id, id)).limit(1);
-  return { id: done.id, refundedCents: done.cashCents, stripeRefundId: done.stripeRefundId, refundedAt: done.refundedAt };
 }
 
 // ---- outcome ("did they help?") --------------------------------------------
@@ -407,21 +383,35 @@ export type Outcome = "helped" | "no_show";
 export async function resolveOutcome(id: string, outcome: Outcome, source: "poster" | "timeout", log: FastifyBaseLogger): Promise<Acceptance | null> {
   const now = new Date();
   const res = await db.transaction(async (tx) => {
-    const [a] = await tx
+    const [cur] = await tx
       .update(helperAcceptances)
       .set({ outcome, outcomeSource: source, outcomeAt: now, rewardReleasedAt: outcome === "helped" ? now : null, updatedAt: now })
       .where(and(eq(helperAcceptances.id, id), eq(helperAcceptances.status, "confirmed"), isNull(helperAcceptances.outcome)))
       .returning();
-    if (!a) return null;
+    if (!cur) return null;
+    let a = cur;
     let credited = 0;
     if (outcome === "helped") {
+      // Success: settle the fee. Credit (current balance) is applied first, the
+      // rest is the card charge, attempted off-session after this commits.
+      await tx.execute(sql`select id from users where id = ${cur.posterId} for update`);
+      const { creditAppliedCents, cashCents } = splitFee(await creditBalance(cur.posterId, tx));
+      if (creditAppliedCents) {
+        await insertCredit(tx, { userId: cur.posterId, amountCents: -creditAppliedCents, reason: "fee_applied", needId: cur.needId, acceptanceId: cur.id });
+      }
+      const [upd] = await tx
+        .update(helperAcceptances)
+        .set({ creditAppliedCents, cashCents, updatedAt: now })
+        .where(eq(helperAcceptances.id, cur.id))
+        .returning();
+      a = upd;
       const [c] = await tx.select({ declined: conversations.rewardDeclined }).from(conversations).where(eq(conversations.id, a.conversationId)).limit(1);
       if (!c?.declined) {
         await insertCredit(tx, { userId: a.helperId, amountCents: REWARD_CENTS, reason: "helper_reward", needId: a.needId, acceptanceId: a.id });
         credited = REWARD_CENTS;
       }
     } else {
-      await insertCredit(tx, { userId: a.posterId, amountCents: a.feeCents, reason: "no_show_refund", needId: a.needId, acceptanceId: a.id });
+      // No-show: no money ever moved, so there is nothing to refund. Just a strike.
       await tx.update(users).set({ strikeCount: sql`${users.strikeCount} + 1` }).where(eq(users.id, a.helperId));
     }
     return { a, credited };
@@ -432,6 +422,8 @@ export async function resolveOutcome(id: string, outcome: Outcome, source: "post
   const { poster, helper, n } = await people(a);
   const trip = `${n.origin} → ${n.destination} on ${n.travelDate}`;
   if (outcome === "helped") {
+    // Charge the saved card for the cash part (if any). Fail → recovery pay link.
+    await collectFee(a, poster.email, n, log);
     mailSoft(
       [
         simpleMail(
@@ -451,7 +443,7 @@ export async function resolveOutcome(id: string, outcome: Outcome, source: "post
         simpleMail(
           poster.email,
           `Sorry ${firstName(helper.name)} didn't show on ${trip}`,
-          `Thanks for telling us. The ${dollars(a.feeCents)} fee is refunded as TransitVault credit, ready for your next trip.${a.cashCents ? ` Prefer a card refund of the ${dollars(a.cashCents)} you paid? Contact support@3pandalabs.com.` : ""} If something felt unsafe, report them from the conversation.`,
+          `Thanks for telling us. You were not charged — nothing is ever charged when a helper doesn't show. If something felt unsafe, report them from the conversation.`,
           `/messages/${a.conversationId}`,
         ),
       ],
@@ -459,6 +451,162 @@ export async function resolveOutcome(id: string, outcome: Outcome, source: "post
     );
   }
   return a;
+}
+
+// ---- charge on success -----------------------------------------------------
+
+/** Marks the fee collected (off-session charge, or a paid recovery link). Idempotent. */
+async function markCharged(id: string, paymentIntentId: string | null): Promise<boolean> {
+  const [done] = await db
+    .update(helperAcceptances)
+    .set({ chargedAt: new Date(), stripePaymentIntentId: paymentIntentId, chargeError: null, checkoutUrl: null, updatedAt: new Date() })
+    .where(and(eq(helperAcceptances.id, id), isNull(helperAcceptances.chargedAt)))
+    .returning({ id: helperAcceptances.id });
+  return Boolean(done);
+}
+
+/**
+ * Settles the card part of a confirmed-helped fee. Charges the saved card
+ * off-session; on any failure (no card, decline, auth needed) it records the
+ * error and emails the poster a one-click Stripe pay link to recover it. Never
+ * throws: the help already happened, so a billing hiccup must not fail the flow.
+ */
+async function collectFee(a: Acceptance, posterEmail: string, n: typeof needs.$inferSelect, log: FastifyBaseLogger): Promise<void> {
+  if (a.cashCents <= 0 || a.chargedAt) return; // credit covered it, or already paid
+  const cfg = stripeCfg();
+  if (cfg && a.stripeCustomerId && a.stripePaymentMethodId) {
+    try {
+      const pi = await chargeOffSession(cfg, {
+        acceptanceId: a.id,
+        customerId: a.stripeCustomerId,
+        paymentMethodId: a.stripePaymentMethodId,
+        amountCents: a.cashCents,
+        currency: CURRENCY,
+      });
+      if (await markCharged(a.id, pi.id)) {
+        mailSoft(
+          [
+            simpleMail(
+              posterEmail,
+              `You were charged ${dollars(a.cashCents)} for your TransitVault helper`,
+              `Thanks for confirming your helper on ${n.origin} → ${n.destination} (${n.travelDate}). We charged ${dollars(a.cashCents)} to your saved card${a.creditAppliedCents ? ` (${dollars(a.creditAppliedCents)} came off your TransitVault credit)` : ""}.`,
+              `/messages/${a.conversationId}`,
+            ),
+          ],
+          log,
+        );
+      }
+      return;
+    } catch (err) {
+      log.warn({ err, acceptance: a.id }, "off-session charge failed; sending recovery link");
+      await db.update(helperAcceptances).set({ chargeError: String(err).slice(0, 500), updatedAt: new Date() }).where(eq(helperAcceptances.id, a.id));
+    }
+  } else {
+    await db.update(helperAcceptances).set({ chargeError: "no saved card", updatedAt: new Date() }).where(eq(helperAcceptances.id, a.id));
+  }
+  // The pay link is minted on demand (payFee) so it's never a stale Checkout
+  // session (they expire in 24 h); here we just point the poster at the app.
+  mailSoft(
+    [
+      simpleMail(
+        posterEmail,
+        `Please pay your ${dollars(a.cashCents)} TransitVault helper fee`,
+        `Your helper on ${n.origin} → ${n.destination} (${n.travelDate}) was confirmed, but we couldn't charge your saved card for the ${dollars(a.cashCents)} fee. Open TransitVault to pay it securely.`,
+        `/messages/${a.conversationId}`,
+      ),
+    ],
+    log,
+  );
+}
+
+/**
+ * Poster pays a fee the saved card couldn't (api/ROUTES.md "Paid help"). Mints a
+ * fresh Stripe Checkout (payment mode) for the cash part and returns its URL;
+ * the webhook marks it charged. On demand, so the link is never expired.
+ */
+export async function payFee(o: { conversationId: string; posterId: string; log: FastifyBaseLogger }): Promise<{ checkoutUrl: string | null }> {
+  if (!env.PAYMENTS_ENABLED) throw conflict("payments_disabled");
+  const [a] = await db
+    .select()
+    .from(helperAcceptances)
+    .where(and(eq(helperAcceptances.conversationId, o.conversationId), eq(helperAcceptances.posterId, o.posterId)))
+    .orderBy(desc(helperAcceptances.createdAt))
+    .limit(1);
+  if (!a) throw notFound();
+  if (a.chargedAt || a.cashCents <= 0 || a.outcome !== "helped") throw conflict("nothing_to_pay");
+  const cfg = stripeCfg();
+  if (!cfg) throw unavailable("payments_not_configured");
+  const [n] = await db.select().from(needs).where(eq(needs.id, a.needId)).limit(1);
+  const [poster] = await db.select({ email: users.email }).from(users).where(eq(users.id, a.posterId)).limit(1);
+  const back = `${env.WEB_ORIGIN}/messages/${a.conversationId}`;
+  const session = await createCheckoutSession(cfg, {
+    acceptanceId: a.id,
+    amountCents: a.cashCents,
+    currency: CURRENCY,
+    productName: `TransitVault helper fee: ${n.origin} → ${n.destination}, ${n.travelDate}`,
+    customerEmail: poster.email,
+    successUrl: `${back}?paid=1`,
+    cancelUrl: `${back}?paid=0`,
+    expiresAt: new Date(Date.now() + 23 * 60 * MINUTE),
+  });
+  if (!session.url) throw unavailable("payment_unavailable");
+  await db.update(helperAcceptances).set({ stripeSessionId: session.id, checkoutUrl: session.url, updatedAt: new Date() }).where(eq(helperAcceptances.id, a.id));
+  return { checkoutUrl: session.url };
+}
+
+// ---- helper withdraws ------------------------------------------------------
+
+/**
+ * A helper pulls out before the trip is resolved (api/ROUTES.md "Paid help").
+ * Cancels this helper's acceptance (if any), re-opens the need, and emails the
+ * poster. Nothing is charged or refunded — charge-on-success means no money
+ * moved. Throws conflict `not_cancellable` once the trip has an outcome.
+ */
+export async function withdrawOffer(o: { conversationId: string; needId: string; helperId: string; reason?: string | null; log: FastifyBaseLogger }): Promise<void> {
+  const now = new Date();
+  const cancelled = await db.transaction(async (tx) => {
+    const [a] = await tx
+      .select()
+      .from(helperAcceptances)
+      .where(and(eq(helperAcceptances.needId, o.needId), eq(helperAcceptances.conversationId, o.conversationId), ne(helperAcceptances.status, "cancelled")))
+      .limit(1);
+    if (!a) return false; // this helper has no live acceptance — withdraw is just a notice
+    if (a.outcome) throw conflict("not_cancellable");
+    const [done] = await tx
+      .update(helperAcceptances)
+      .set({ status: "cancelled", cancelledBy: "helper", cancelReason: o.reason ?? null, cancelledAt: now, updatedAt: now })
+      .where(and(eq(helperAcceptances.id, a.id), isNull(helperAcceptances.outcome), ne(helperAcceptances.status, "cancelled")))
+      .returning({ id: helperAcceptances.id });
+    if (!done) throw conflict("not_cancellable");
+    // Re-open the need this acceptance had marked `found`, so others can offer.
+    await tx.update(needs).set({ status: "open", updatedAt: now }).where(and(eq(needs.id, o.needId), eq(needs.status, "found")));
+    return true;
+  });
+
+  const [[need], [helper]] = await Promise.all([
+    db.select().from(needs).where(eq(needs.id, o.needId)).limit(1),
+    db.select({ name: users.name }).from(users).where(eq(users.id, o.helperId)).limit(1),
+  ]);
+  if (!need) return;
+  const [poster] = await db.select({ email: users.email }).from(users).where(and(eq(users.id, need.userId), isNull(users.deletedAt))).limit(1);
+  if (!poster) return;
+  const who = firstName(helper?.name ?? "A helper");
+  const reasonLine = o.reason ? ` They said: "${o.reason}"` : "";
+  mailSoft(
+    [
+      simpleMail(
+        poster.email,
+        `${who} can no longer help with ${need.origin} → ${need.destination} on ${need.travelDate}`,
+        `${who} had to withdraw their offer to help ${need.travelerLabel.toLowerCase()} on ${need.origin} → ${need.destination} (${need.flightNumbers.join(", ")}, ${need.travelDate}).${reasonLine} ${
+          cancelled
+            ? "Your card was not charged. Your post is open again, so other travellers can offer to help."
+            : "Your post is still open, so other travellers can offer to help."
+        }`,
+        `/messages/${o.conversationId}`,
+      ),
+    ],
+    o.log,
+  );
 }
 
 // ---- feedback links (signed, single-use) -----------------------------------

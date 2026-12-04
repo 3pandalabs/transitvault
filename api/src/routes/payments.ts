@@ -1,11 +1,10 @@
-import { timingSafeEqual } from "node:crypto";
 import type { FastifyInstance } from "fastify";
 import type { ZodTypeProvider } from "fastify-type-provider-zod";
 import { z } from "zod";
 import { requireAuth } from "../auth/plugin.js";
 import { env } from "../env.js";
 import { conflict } from "../lib/errors.js";
-import { acceptanceForToken, creditSummary, feedbackView, handleStripeEvent, paymentsConfig, refundToCard, resolveOutcome } from "../lib/payments.js";
+import { acceptanceForToken, creditSummary, feedbackView, handleStripeEvent, paymentsConfig, resolveOutcome } from "../lib/payments.js";
 import { verifySignature, type StripeEvent } from "../lib/stripe.js";
 import { registerRateLimit } from "../plugins/rateLimit.js";
 
@@ -33,17 +32,6 @@ export async function paymentRoutes(fastify: FastifyInstance) {
     const done = await resolveOutcome(a.id, req.body.helped ? "helped" : "no_show", "poster", req.log);
     if (!done) throw conflict("already_answered");
     return feedbackView(done);
-  });
-
-  // Ops only: refund a no-show's card payment instead of the default credit
-  // (the poster asked support). Bearer OPS_TOKEN, like /metrics.
-  app.post("/ops/acceptances/:id/card-refund", { config: perIp, schema: { params: z.object({ id: z.string().uuid() }) } }, async (req, reply) => {
-    if (!env.OPS_TOKEN) return reply.code(503).send({ error: "ops_disabled" });
-    const header = req.headers.authorization ?? "";
-    const presented = Buffer.from(header.startsWith("Bearer ") ? header.slice(7) : "");
-    const expected = Buffer.from(env.OPS_TOKEN);
-    if (presented.length !== expected.length || !timingSafeEqual(presented, expected)) return reply.code(401).send({ error: "unauthorized" });
-    return refundToCard(req.params.id, req.log);
   });
 
   // Stripe → us. Needs the raw body for the signature, so it lives in its own

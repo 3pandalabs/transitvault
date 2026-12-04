@@ -55,7 +55,7 @@ export function HomePlans() {
               <ul className="mt-6 space-y-3 text-sm text-fg">
                 <li className="flex gap-2.5">
                   <Check className="mt-0.5 size-4 shrink-0 text-emerald-600" />
-                  A family pays only when they accept a helper.
+                  A family pays only if they confirm their helper showed up — nothing upfront.
                 </li>
                 <li className="flex gap-2.5">
                   <Gift className="mt-0.5 size-4 shrink-0 text-amber-500" />
@@ -63,7 +63,7 @@ export function HomePlans() {
                 </li>
                 <li className="flex gap-2.5">
                   <Check className="mt-0.5 size-4 shrink-0 text-emerald-600" />
-                  If a helper doesn&apos;t show, the fee comes back as credit; contact us for a card refund.
+                  If a helper doesn&apos;t show, you&apos;re charged nothing — your card is never touched.
                 </li>
               </ul>
               <p className="mt-6 flex gap-1.5 text-xs text-fg-muted">

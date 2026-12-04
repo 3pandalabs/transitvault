@@ -37,8 +37,9 @@ function items(c: PaymentsConfig | undefined): Item[] {
       a: paid ? (
         <p>
           Posting a trip, browsing, reaching out, messaging and posting &ldquo;I&apos;m flying&rdquo; are all free. A family
-          pays <strong>{fee} per trip</strong> only when they choose to accept a helper. The helper then gets {reward}{" "}
-          TransitVault credit as a thank-you after the trip (or helps for free).
+          pays <strong>{fee} per trip</strong> only if they confirm their helper showed up — nothing when they accept, and
+          nothing if the helper doesn&apos;t show. When a family accepts a helper they save a card; it&apos;s charged only on
+          that confirmation. The helper then gets {reward} TransitVault credit as a thank-you after the trip (or helps for free).
         </p>
       ) : (
         <p>Yes. Posting a trip, browsing, reaching out and messaging are all free.</p>
@@ -117,10 +118,9 @@ function items(c: PaymentsConfig | undefined): Item[] {
       q: "What is TransitVault credit, and how do I use it?",
       a: (
         <p>
-          Credit is a thank-you balance in your account: helpers earn {reward} after a trip they helped on, and a family
-          gets the fee back as credit if a helper didn&apos;t show. It comes off your own fee automatically the next time you
-          accept a helper. It has no cash value, can&apos;t be withdrawn or transferred, and is forfeited if you delete your
-          account. Your balance is in <L href="/profile">Profile</L>.
+          Credit is a thank-you balance in your account: helpers earn {reward} after a trip they helped on. It comes off your
+          own fee automatically the next time you confirm a helper. It has no cash value, can&apos;t be withdrawn or
+          transferred, and is forfeited if you delete your account. Your balance is in <L href="/profile">Profile</L>.
         </p>
       ),
     },
@@ -130,9 +130,8 @@ function items(c: PaymentsConfig | undefined): Item[] {
       a: (
         <p>
           After the flight lands we email you to ask whether they helped. Answer &ldquo;No, they didn&apos;t show&rdquo; and
-          the full {fee} comes back as TransitVault credit straight away. Prefer the card part back? <L href="/contact">Contact
-          us</L> (topic &ldquo;Payments &amp; credit&rdquo;) and we&apos;ll look at a card refund. If something felt unsafe,
-          report them too.
+          you&apos;re charged nothing — your card is never touched unless you confirm the helper showed up. If something felt
+          unsafe, report them too.
         </p>
       ),
     },

@@ -296,6 +296,16 @@ export const helperAcceptances = pgTable(
     stripeSessionId: text("stripe_session_id"),
     checkoutUrl: text("checkout_url"),
     stripePaymentIntentId: text("stripe_payment_intent_id"),
+    // Charge-on-success (api/ROUTES.md "Paid help"): the card saved at accept
+    // via a Stripe `setup`-mode session, charged off-session only when the trip
+    // is confirmed helped.
+    stripeCustomerId: text("stripe_customer_id"),
+    stripePaymentMethodId: text("stripe_payment_method_id"),
+    // When the $10 was actually collected (off-session charge, or a recovery
+    // pay link). Null until success is confirmed.
+    chargedAt: ts("charged_at"),
+    // Last off-session charge failure; set while a recovery pay link is owed.
+    chargeError: text("charge_error"),
     paidAt: ts("paid_at"),
     confirmedAt: ts("confirmed_at"),
     // Estimated real (UTC) landing of the last leg, and when to ask the
@@ -309,6 +319,11 @@ export const helperAcceptances = pgTable(
     outcomeSource: text("outcome_source"), // "poster" | "timeout"
     outcomeAt: ts("outcome_at"),
     rewardReleasedAt: ts("reward_released_at"),
+    // Helper-withdraw / expiry audit (api/ROUTES.md "Paid help").
+    cancelledBy: text("cancelled_by"), // "helper" | "system"
+    cancelReason: text("cancel_reason"),
+    cancelledAt: ts("cancelled_at"),
+    // Legacy refund columns from the old upfront-charge model; no longer written.
     refundedAt: ts("refunded_at"),
     stripeRefundId: text("stripe_refund_id"),
     refundError: text("refund_error"),

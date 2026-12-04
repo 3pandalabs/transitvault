@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { FEE_CENTS, splitFee } from "../src/lib/fees.js";
 import { FEEDBACK_DELAY_MS, landingSchedule, wallClockToUtc } from "../src/lib/landing.js";
-import { createCheckoutSession, formEncode, signPayload, STATEMENT_DESCRIPTOR_SUFFIX, verifySignature } from "../src/lib/stripe.js";
+import { chargeOffSession, createCheckoutSession, createSetupSession, formEncode, signPayload, STATEMENT_DESCRIPTOR_SUFFIX, verifySignature } from "../src/lib/stripe.js";
 
 const HOUR = 60 * 60_000;
 
@@ -99,5 +99,50 @@ describe("stripe checkout session", () => {
     expect(f.get("payment_intent_data[statement_descriptor_suffix]")).toBe("TRANSITVAU");
     expect(f.get("payment_intent_data[metadata][acceptance_id]")).toBe("a1");
     expect(STATEMENT_DESCRIPTOR_SUFFIX).toMatch(/^[A-Z0-9 ]{1,10}$/);
+  });
+});
+
+describe("charge on success: setup + off-session charge", () => {
+  const capture = async (fn: () => Promise<unknown>) => {
+    let body = "";
+    vi.stubGlobal("fetch", async (_url: string, init: { body?: string }) => {
+      body = init.body ?? "";
+      return new Response(JSON.stringify({ id: "x_1", url: "https://stripe.test", status: "succeeded" }), { status: 200 });
+    });
+    try {
+      await fn();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+    return new URLSearchParams(body);
+  };
+
+  it("accept saves a card (setup mode) and charges nothing", async () => {
+    const f = await capture(() =>
+      createSetupSession(
+        { secretKey: "sk_test", apiBase: "https://stripe.test" },
+        { acceptanceId: "a1", currency: "usd", customerEmail: "a@b.c", successUrl: "https://x/ok", cancelUrl: "https://x/no", expiresAt: new Date(Date.now() + 3_600_000) },
+      ),
+    );
+    expect(f.get("mode")).toBe("setup");
+    expect(f.get("currency")).toBe("usd"); // required in setup mode
+    expect(f.get("customer_creation")).toBe("always");
+    expect(f.get("setup_intent_data[metadata][acceptance_id]")).toBe("a1");
+    expect(f.get("amount")).toBeNull(); // nothing charged
+  });
+
+  it("on success charges the saved card off-session for the cash part", async () => {
+    const f = await capture(() =>
+      chargeOffSession(
+        { secretKey: "sk_test", apiBase: "https://stripe.test" },
+        { acceptanceId: "a1", customerId: "cus_1", paymentMethodId: "pm_1", amountCents: 1000, currency: "usd" },
+      ),
+    );
+    expect(f.get("amount")).toBe("1000");
+    expect(f.get("customer")).toBe("cus_1");
+    expect(f.get("payment_method")).toBe("pm_1");
+    expect(f.get("off_session")).toBe("true");
+    expect(f.get("confirm")).toBe("true");
+    expect(f.get("statement_descriptor_suffix")).toBe("TRANSITVAU");
   });
 });

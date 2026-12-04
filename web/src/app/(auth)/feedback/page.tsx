@@ -39,7 +39,7 @@ function Form() {
           <p>
             {v.outcome === "helped"
               ? `Thank you! We've let ${who} know.`
-              : "Thanks for telling us, and sorry it didn't work out. The fee is back as TransitVault credit for your next trip. Prefer a card refund? Email support@3pandalabs.com."}
+              : "Thanks for telling us, and sorry it didn't work out. You weren't charged — nothing is ever charged when a helper doesn't show."}
           </p>
         </div>
         <Link href={`/messages/${v.conversationId}`} className="block text-center text-sm text-fg-muted hover:text-fg">
@@ -65,7 +65,7 @@ function Form() {
         </Button>
       </div>
       <p className="text-xs text-fg-muted">
-        &ldquo;No&rdquo; returns the fee as TransitVault credit (email us for a card refund) and {who} gets no credit.
+        &ldquo;Yes&rdquo; charges your saved card the fee (less any credit). &ldquo;No&rdquo; charges you nothing and {who} gets no credit.
       </p>
       <ErrorText>{act.error}</ErrorText>
     </div>
