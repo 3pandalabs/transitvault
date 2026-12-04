@@ -245,6 +245,10 @@ export const getPaymentsConfig = () => call<PaymentsConfig>("/payments/config", 
 export const getCredits = () => call<Credits>("/me/credits");
 export const acceptHelper = (conversationId: string) =>
   call<{ checkoutUrl: string | null; conversation: Conversation }>(`/conversations/${enc(conversationId)}/accept`, { method: "POST" });
+export const withdrawOffer = (conversationId: string, reason?: string) =>
+  call<Conversation>(`/conversations/${enc(conversationId)}/withdraw`, { method: "POST", body: reason ? { reason } : {} });
+export const payFee = (conversationId: string) =>
+  call<{ checkoutUrl: string | null; conversation: Conversation }>(`/conversations/${enc(conversationId)}/pay-fee`, { method: "POST" });
 export const setRewardDeclined = (conversationId: string, declined: boolean) =>
   call<Conversation>(`/conversations/${enc(conversationId)}/reward`, { method: "PUT", body: { declined } });
 export const answerOutcome = (conversationId: string, helped: boolean) =>

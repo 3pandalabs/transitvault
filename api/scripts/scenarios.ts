@@ -76,10 +76,25 @@ async function settle() {
 
 // ---- mocks: Stripe + mail gateway ------------------------------------------------
 
-type Session = { id: string; amount: number; acceptanceId: string; email: string };
+// Charge-on-success mock Stripe. A `setup`-mode Checkout saves a card (gives a
+// SetupIntent + Customer + PaymentMethod); the on-success charge is an
+// off-session PaymentIntent; a `payment`-mode Checkout is the recovery pay link.
+type Session = {
+  id: string;
+  mode: "setup" | "payment";
+  amount: number; // 0 for setup
+  acceptanceId: string;
+  email: string;
+  setupIntentId: string;
+  customerId: string;
+  paymentMethodId: string;
+};
 const sessions = new Map<string, Session>();
 const byIdempotencyKey = new Map<string, Session>();
-const refunds: { id: string; paymentIntent: string }[] = [];
+const charges: { acceptanceId: string; amount: number; id: string }[] = [];
+const chargesByKey = new Map<string, { id: string }>();
+/** acceptance ids whose first off-session charge the mock should decline (recovery path). */
+const declineCharges = new Set<string>();
 
 const readBody = (req: IncomingMessage) =>
   new Promise<string>((ok) => {
@@ -100,21 +115,43 @@ function startMocks(): Promise<Server> {
       const key = String(req.headers["idempotency-key"] ?? "");
       let s = byIdempotencyKey.get(key);
       if (!s) {
+        const n = sessions.size + 1;
         s = {
-          id: `cs_test_${sessions.size + 1}`,
-          amount: Number(f.get("line_items[0][price_data][unit_amount]")),
+          id: `cs_test_${n}`,
+          mode: (f.get("mode") as "setup" | "payment") ?? "payment",
+          amount: Number(f.get("line_items[0][price_data][unit_amount]") ?? 0),
           acceptanceId: f.get("metadata[acceptance_id]") ?? "",
           email: f.get("customer_email") ?? "",
+          setupIntentId: `seti_${n}`,
+          customerId: `cus_${n}`,
+          paymentMethodId: `pm_${n}`,
         };
         sessions.set(s.id, s);
         if (key) byIdempotencyKey.set(key, s);
       }
       return json(200, { id: s.id, url: `https://checkout.mock/${s.id}` });
     }
-    if (req.url === "/v1/refunds" && req.method === "POST") {
-      const r = { id: `re_test_${refunds.length + 1}`, paymentIntent: new URLSearchParams(body).get("payment_intent") ?? "" };
-      refunds.push(r);
-      return json(200, { id: r.id, status: "succeeded" });
+    if (req.url?.startsWith("/v1/setup_intents/") && req.method === "GET") {
+      const id = req.url.split("/").pop()!;
+      const s = [...sessions.values()].find((x) => x.setupIntentId === id);
+      if (!s) return json(404, { error: { message: `mock: no setup_intent ${id}` } });
+      return json(200, { id, payment_method: s.paymentMethodId, customer: s.customerId });
+    }
+    if (req.url === "/v1/payment_intents" && req.method === "POST") {
+      const f = new URLSearchParams(body);
+      const acceptanceId = f.get("metadata[acceptance_id]") ?? "";
+      const key = String(req.headers["idempotency-key"] ?? "");
+      const seen = chargesByKey.get(key);
+      if (seen) return json(200, { id: seen.id, status: "succeeded" });
+      // Simulate a declined card for the off-session charge (recovery path), once.
+      if (declineCharges.has(acceptanceId)) {
+        declineCharges.delete(acceptanceId);
+        return json(402, { error: { code: "card_declined", message: "Your card was declined." } });
+      }
+      const c = { acceptanceId, amount: Number(f.get("amount") ?? 0), id: `pi_${charges.length + 1}` };
+      charges.push(c);
+      if (key) chargesByKey.set(key, { id: c.id });
+      return json(200, { id: c.id, status: "succeeded" });
     }
     if (req.url === "/send" && req.method === "POST") {
       const p = JSON.parse(body) as { messages: { to: string; subject: string; html: string; text: string; replyTo?: string }[] };
@@ -219,16 +256,41 @@ async function signup(i: number, name: string): Promise<User> {
   return { id: r.user.id, email, name, token: r.accessToken };
 }
 
-async function webhookPaid(sessionId: string) {
-  const s = sessions.get(sessionId)!;
-  const event = {
-    id: `evt_${sessionId}`,
-    type: "checkout.session.completed",
-    data: { object: { id: s.id, payment_status: "paid", payment_intent: `pi_${s.id}`, client_reference_id: s.acceptanceId, metadata: { acceptance_id: s.acceptanceId } } },
-  };
+async function sendWebhook(obj: Record<string, unknown>, suffix = "") {
+  const event = { id: `evt_${obj.id}${suffix}`, type: "checkout.session.completed", data: { object: obj } };
   const raw = JSON.stringify(event);
   const res = await fetch(`${API}/stripe/webhook`, { method: "POST", headers: { "content-type": "application/json", "stripe-signature": signPayload(raw, WEBHOOK_SECRET) }, body: raw });
   return (await res.json()) as { received: boolean; result: string };
+}
+
+/** The card-setup Checkout completed: store the card + confirm the acceptance. */
+async function webhookSetupDone(sessionId: string, suffix = "") {
+  const s = sessions.get(sessionId)!;
+  return sendWebhook(
+    {
+      id: s.id,
+      mode: "setup",
+      payment_status: "no_payment_required",
+      setup_intent: s.setupIntentId,
+      customer: s.customerId,
+      client_reference_id: s.acceptanceId,
+      metadata: { acceptance_id: s.acceptanceId },
+    },
+    suffix,
+  );
+}
+
+/** A recovery (payment-mode) Checkout was paid: mark the fee charged. */
+async function webhookPaymentPaid(sessionId: string) {
+  const s = sessions.get(sessionId)!;
+  return sendWebhook({
+    id: s.id,
+    mode: "payment",
+    payment_status: "paid",
+    payment_intent: `pi_recovery_${s.id}`,
+    client_reference_id: s.acceptanceId,
+    metadata: { acceptance_id: s.acceptanceId },
+  });
 }
 
 const credits = (u: User) => call<{ balanceCents: number; entries: { amountCents: number; reason: string }[] }>("GET", "/me/credits", u.token);
@@ -287,18 +349,19 @@ async function paidTrip(o: { poster: User; helper: User; label: string; declineR
   const acc = await call("POST", `/conversations/${conv.id}/accept`, o.poster.token);
   const sid = sessionIdOf(acc.checkoutUrl);
   const s = sessions.get(sid);
-  check("accept returns a Stripe Checkout URL", Boolean(acc.checkoutUrl && s), acc.checkoutUrl ?? "none");
-  check("Checkout amount is $10 (no credit to apply)", s?.amount === 1000, s ? usd(s.amount) : "no session");
+  check("accept returns a Stripe card-setup URL (nothing charged)", Boolean(acc.checkoutUrl && s?.mode === "setup"), acc.checkoutUrl ?? "none");
   check("acceptance is pending_payment before the webhook", acc.conversation.acceptance?.status === "pending_payment");
-  step = "Stripe webhook: checkout.session.completed";
-  const wh = await webhookPaid(sid);
-  check("signed webhook confirms", wh.result === "confirmed", wh.result);
-  const replay = await webhookPaid(sid);
+  const accId = acc.conversation.acceptance?.id as string;
+  step = "Stripe webhook: card setup completed";
+  const wh = await webhookSetupDone(sid);
+  check("signed setup webhook confirms", wh.result === "confirmed", wh.result);
+  const replay = await webhookSetupDone(sid);
   check("webhook replay is a no-op", replay.result === "noop", replay.result);
   await settle();
   const c1 = await call("GET", `/conversations/${conv.id}`, o.poster.token);
   const n1 = await call("GET", `/needs/${need.id}`, o.poster.token);
-  check("acceptance confirmed, $10 cash / $0 credit", c1.acceptance?.status === "confirmed" && c1.acceptance.cashCents === 1000 && c1.acceptance.creditAppliedCents === 0);
+  check("acceptance confirmed, card saved, NOT charged yet", c1.acceptance?.status === "confirmed" && c1.acceptance.chargedAt === null);
+  check("no money moved at accept/confirm", charges.filter((c) => c.acceptanceId === accId).length === 0);
   check("need status found", n1.status === "found", n1.status);
 
   step = "trip lands; hourly sweep (landing + 4 h passed)";
@@ -323,40 +386,58 @@ async function paidTrip(o: { poster: User; helper: User; label: string; declineR
   check("answering again is refused", again.status === 404 || again.status === 409, String(again.status));
   await settle();
   const c2 = await call("GET", `/conversations/${conv.id}`, o.poster.token);
+  const charged = charges.filter((c) => c.acceptanceId === accId);
+  check("on 'helped', the saved card is charged $10 (poster has no credit)", charged.length === 1 && charged[0].amount === 1000, charged.map((c) => usd(c.amount)).join(", ") || "no charge");
+  check("acceptance now marked chargedAt, $10 cash / $0 credit", c2.acceptance?.chargedAt !== null && c2.acceptance?.cashCents === 1000 && c2.acceptance?.creditAppliedCents === 0 && c2.acceptance?.paymentOutstanding === false);
   return { need, conv, acceptance: c2.acceptance };
 }
 
 async function scenario1(u1: User, u2: User, u6: User) {
-  begin("1", "Paid help: accept, pay $10, lands, Yes → helper gets $5 credit, and spends it");
+  begin("1", "Paid help: accept (save card), lands, Yes → card charged $10, helper gets $5 credit, and spends it");
   const { acceptance } = await paidTrip({ poster: u1, helper: u2, label: "My mother", declineReward: false });
   const b2 = await credits(u2);
   const b1 = await credits(u1);
   check("user2 (helper) credit = 500 cents", b2.balanceCents === 500, `${b2.balanceCents}`);
   check("user2 ledger: one helper_reward +500", b2.entries.length === 1 && b2.entries[0].reason === "helper_reward" && b2.entries[0].amountCents === 500);
-  check("user1 paid $10 cash, credit stays 0", acceptance.cashCents === 1000 && b1.balanceCents === 0, `cash ${usd(acceptance.cashCents)}, credit ${b1.balanceCents}`);
+  check("user1 charged $10 on success, credit stays 0", acceptance.cashCents === 1000 && acceptance.chargedAt !== null && b1.balanceCents === 0, `cash ${usd(acceptance.cashCents)}, credit ${b1.balanceCents}`);
   check("acceptance shows rewardCreditedCents 500", acceptance.rewardCreditedCents === 500);
   const rewardMail = mails.find((m) => m.scenario === "1" && m.to === u2.email && m.subject.includes("earned"));
   check('helper got "You earned $5 TransitVault credit"', Boolean(rewardMail), rewardMail?.subject ?? "none");
-  fact(`user1 paid ${usd(acceptance.cashCents)} by card; user2 credit after Yes: ${usd(b2.balanceCents)}`);
+  fact(`user1's card charged ${usd(acceptance.cashCents)} on success; user2 credit after Yes: ${usd(b2.balanceCents)}`);
 
-  step = "user2 posts their own need; user6 reaches out; user2 accepts";
+  // user2 now has $5 credit. As a POSTER it's applied when the card is charged on success (not at accept).
+  step = "user2 posts their own need; user6 reaches out; user2 accepts (saves a card)";
   const need2 = await postNeed(u2, "My father", Date.now() + 9 * DAY);
   const conv2 = await call("POST", `/needs/${need2.id}/reach-out`, u6.token, { message: "Same flights, I can help." });
   const acc2 = await call("POST", `/conversations/${conv2.id}/accept`, u2.token);
+  const accId2 = acc2.conversation.acceptance?.id as string;
   const s2 = sessions.get(sessionIdOf(acc2.checkoutUrl));
-  check("user2's accept: $5 credit applied, $5 charged", acc2.conversation.acceptance?.creditAppliedCents === 500 && acc2.conversation.acceptance?.cashCents === 500 && s2?.amount === 500, `checkout ${s2 ? usd(s2.amount) : "none"}`);
-  const mid = await credits(u2);
-  check("user2 credit drops to 0 while checkout is open (fee_applied −500)", mid.balanceCents === 0, `${mid.balanceCents}`);
-  step = "Stripe webhook for user2's $5";
-  const wh = await webhookPaid(s2!.id);
+  check("user2's accept = card setup, nothing charged, credit untouched", s2?.mode === "setup" && acc2.conversation.acceptance?.status === "pending_payment", `mode ${s2?.mode}`);
+  check("user2 credit still $5 while the card setup is open", (await credits(u2)).balanceCents === 500, `${(await credits(u2)).balanceCents}`);
+  step = "card-setup webhook confirms user2's helper";
+  const wh = await webhookSetupDone(s2!.id);
   await settle();
   const c = await call("GET", `/conversations/${conv2.id}`, u2.token);
-  check("user2's acceptance confirmed", wh.result === "confirmed" && c.acceptance?.status === "confirmed", wh.result);
+  check("user2's acceptance confirmed, not charged yet", wh.result === "confirmed" && c.acceptance?.status === "confirmed" && c.acceptance?.chargedAt === null, wh.result);
   const conf = mails.find((m) => m.scenario === "1" && m.to === u2.email && m.subject.includes("is confirmed as the helper"));
-  check('confirmation says "$5 by card and $5 from your TransitVault credit"', Boolean(conf?.text.includes("You paid $5 by card and $5 from your TransitVault credit")));
+  check('confirmation says the card is saved, charged only on success', Boolean(conf?.text.includes("Your card is saved")));
+
+  step = "user2's trip lands; user2 answers Yes → $5 credit applied + $5 card charge";
+  await moveTrip(need2.id, Date.now() - 24 * HOUR);
+  await db!.query("update helper_acceptances set lands_at = now() - interval '5 hours', feedback_due_at = now() - interval '1 minute' where conversation_id = $1", [conv2.id]);
+  const before = mails.length;
+  await sweeps.sweepPaidHelp(quietLog);
+  await settle();
+  const ask = mailsSince(before).find((m) => m.subject.startsWith("Did ") && m.to === u2.email);
+  const token = decodeURIComponent(/token=([^&\s]+)&answer=yes/.exec(ask?.text ?? "")?.[1] ?? "");
+  await call("POST", "/feedback", null, { token, helped: true });
+  await settle();
+  const c3 = await call("GET", `/conversations/${conv2.id}`, u2.token);
+  const chg = charges.filter((x) => x.acceptanceId === accId2);
+  check("on success: $5 credit applied + $5 charged to card", c3.acceptance?.creditAppliedCents === 500 && c3.acceptance?.cashCents === 500 && chg.length === 1 && chg[0].amount === 500, `credit ${c3.acceptance?.creditAppliedCents} cash ${c3.acceptance?.cashCents} charged ${chg.map((x) => usd(x.amount)).join(",")}`);
   const after = await credits(u2);
-  check("user2 final credit = 0", after.balanceCents === 0, `${after.balanceCents}`);
-  fact(`user2's own trip: ${usd(500)} credit applied + ${usd(s2?.amount ?? 0)} card; balance ${usd(after.balanceCents)}`);
+  check("user2 final credit = 0 (spent the $5 on their own fee)", after.balanceCents === 0, `${after.balanceCents}`);
+  fact(`user2's own trip: ${usd(500)} credit applied + ${usd(chg[0]?.amount ?? 0)} card on success; balance ${usd(after.balanceCents)}`);
 }
 
 async function scenario2(u3: User, u4: User) {
@@ -371,7 +452,7 @@ async function scenario2(u3: User, u4: User) {
   check('helper\'s confirmation says "You chose to help for free"', Boolean(helperConf?.text.includes("You chose to help for free")));
   const thanks = mails.find((m) => m.scenario === "2" && m.to === u4.email && m.subject.startsWith("Thank you for helping"));
   check('helper got "Thank you for helping" (no credit)', Boolean(thanks), thanks?.subject ?? "none");
-  fact(`user3 paid ${usd(acceptance.cashCents)} by card; user4 credit ${usd(b4.balanceCents)}`);
+  fact(`user3's card charged ${usd(acceptance.cashCents)} on success; user4 credit ${usd(b4.balanceCents)}`);
 }
 
 async function scenario3(u5: User, u4: User) {
@@ -569,8 +650,8 @@ async function scenario5(u9: User, u10: User) {
   const p1 = await req("POST", "/me/delete", u9.token, { password: PASSWORD });
   check("poster, checkout open → 409 (pending_payment, poster)", p1.status === 409 && p1.body.blockers?.[0]?.role === "poster", `${p1.status}`);
 
-  step = "Stripe webhook confirms; trip not yet resolved";
-  await webhookPaid(sessionIdOf(acc.checkoutUrl));
+  step = "card-setup webhook confirms; trip not yet resolved";
+  await webhookSetupDone(sessionIdOf(acc.checkoutUrl));
   await settle();
   const pre = await call("GET", "/me/deletion", u10.token);
   check("preflight: canDelete false, trip_unresolved", pre.canDelete === false && pre.blockers[0]?.kind === "trip_unresolved", JSON.stringify(pre.blockers));
@@ -675,6 +756,69 @@ async function scenario7(u6: User) {
   check("it labels them third-party paid services", Boolean(sorry?.text.includes("third-party paid services")));
 }
 
+async function scenario8(poster: User, helper: User) {
+  begin("8", "Helper withdraws before the trip: acceptance cancelled, need re-opens, poster emailed, nothing charged");
+  const need = await postNeed(poster, "My uncle", Date.now() + 7 * DAY);
+  const conv = await call("POST", `/needs/${need.id}/reach-out`, helper.token, { message: "I'm on LH761, happy to help." });
+  const acc = await call("POST", `/conversations/${conv.id}/accept`, poster.token);
+  const accId = acc.conversation.acceptance?.id as string;
+  await webhookSetupDone(sessionIdOf(acc.checkoutUrl));
+  await settle();
+  check("setup: helper confirmed, need found", (await call("GET", `/needs/${need.id}`, poster.token)).status === "found");
+
+  step = `${helper.name} can no longer help`;
+  const before = mails.length;
+  const afterW = await call("POST", `/conversations/${conv.id}/withdraw`, helper.token, { reason: "My flight was cancelled" });
+  await settle();
+  check("withdraw clears the live acceptance", afterW.acceptance === null, JSON.stringify(afterW.acceptance));
+  check("the need re-opens for other helpers", (await call("GET", `/needs/${need.id}`, poster.token)).status === "open");
+  check("nothing was charged", charges.filter((c) => c.acceptanceId === accId).length === 0);
+  const mail = mailsSince(before).find((m) => m.to === poster.email && m.subject.includes("can no longer help"));
+  check("poster emailed 'can no longer help', with the reason", Boolean(mail?.text.includes("My flight was cancelled")), mail?.subject ?? "none");
+  const row = (await db!.query("select status, cancelled_by, cancel_reason from helper_acceptances where id = $1", [accId])).rows[0];
+  check("row cancelled by helper, reason stored", row.status === "cancelled" && row.cancelled_by === "helper" && row.cancel_reason === "My flight was cancelled", JSON.stringify(row));
+  const second = await req("POST", `/conversations/${conv.id}/withdraw`, helper.token, {});
+  check("withdrawing again is a harmless 200 notice", second.status === 200, String(second.status));
+  fact(`helper withdrew ("My flight was cancelled"); need re-opened, poster notified, $0 charged`);
+}
+
+async function scenario9(poster: User, helper: User) {
+  begin("9", "On-success charge declines → recovery pay link (pay-fee) → poster pays → fee collected; helper reward intact");
+  const need = await postNeed(poster, "My grandmother", Date.now() + 7 * DAY);
+  const conv = await call("POST", `/needs/${need.id}/reach-out`, helper.token, { message: "On LH761, glad to help." });
+  const acc = await call("POST", `/conversations/${conv.id}/accept`, poster.token);
+  const accId = acc.conversation.acceptance?.id as string;
+  await webhookSetupDone(sessionIdOf(acc.checkoutUrl));
+  await settle();
+  declineCharges.add(accId); // the off-session charge will be declined once
+
+  step = "trip lands; poster answers Yes but the saved card declines";
+  await moveTrip(need.id, Date.now() - 24 * HOUR);
+  await db!.query("update helper_acceptances set lands_at = now() - interval '5 hours', feedback_due_at = now() - interval '1 minute' where conversation_id = $1", [conv.id]);
+  let from = mails.length;
+  await sweeps.sweepPaidHelp(quietLog);
+  await settle();
+  const ask = mailsSince(from).find((m) => m.subject.startsWith("Did ") && m.to === poster.email);
+  const token = decodeURIComponent(/token=([^&\s]+)&answer=yes/.exec(ask?.text ?? "")?.[1] ?? "");
+  from = mails.length;
+  await call("POST", "/feedback", null, { token, helped: true });
+  await settle();
+  const c1 = await call("GET", `/conversations/${conv.id}`, poster.token);
+  check("declined charge → fee outstanding, not charged", c1.acceptance?.paymentOutstanding === true && c1.acceptance?.chargedAt === null, JSON.stringify(c1.acceptance?.paymentOutstanding));
+  check("poster emailed to pay the fee", Boolean(mailsSince(from).find((m) => m.to === poster.email && m.subject.includes("Please pay your"))));
+  check("helper still got their $5 reward despite the failed charge", (await credits(helper)).balanceCents >= 500, `${(await credits(helper)).balanceCents}`);
+
+  step = `${poster.name} pays via the fresh recovery link (pay-fee)`;
+  const pay = await call("POST", `/conversations/${conv.id}/pay-fee`, poster.token);
+  const s = sessions.get(sessionIdOf(pay.checkoutUrl));
+  check("pay-fee mints a fresh payment-mode checkout for $10", s?.mode === "payment" && s?.amount === 1000, `${s?.mode} ${usd(s?.amount ?? 0)}`);
+  const wh = await webhookPaymentPaid(s!.id);
+  await settle();
+  const c2 = await call("GET", `/conversations/${conv.id}`, poster.token);
+  check("recovery payment marks the fee charged, nothing outstanding", wh.result === "charged" && c2.acceptance?.chargedAt !== null && c2.acceptance?.paymentOutstanding === false, wh.result);
+  fact(`off-session charge declined → recovery pay link → poster paid → fee collected; helper reward intact`);
+}
+
 // ---- report --------------------------------------------------------------------------
 
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
@@ -765,6 +909,10 @@ try {
   await scenario6(u3);
   console.log("\nScenario 7");
   await scenario7(u6);
+  console.log("\nScenario 8");
+  await scenario8(u1, u5);
+  console.log("\nScenario 9");
+  await scenario9(u3, u6);
 } catch (err) {
   crashed = err;
   check("harness ran to completion", false, String(err));

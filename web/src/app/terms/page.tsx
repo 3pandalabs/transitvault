@@ -105,8 +105,9 @@ export default function TermsPage() {
       <Section id="paid" title="5. Paid help">
         <p>
           Posting, browsing, reaching out and messaging are free. When paid help is switched on, a family that accepts a
-          helper for a trip pays a <strong>fee of US$10 per trip</strong>, charged when they accept the helper (by card
-          through Stripe, after any TransitVault credit they have is applied).
+          helper for a trip agrees to a <strong>fee of US$10 per trip</strong>. <strong>Nothing is charged when they accept</strong>:
+          the family saves a card through Stripe, and the fee is charged <strong>only if, after the trip, they confirm the
+          helper showed up</strong> (by card, after any TransitVault credit is applied; if credit covers it, no card is charged).
         </p>
         <UL>
           <li>
@@ -115,18 +116,16 @@ export default function TermsPage() {
           </li>
           <li>
             After the trip, if the family confirms the helper helped (or doesn&apos;t answer within 48 hours of our
-            &ldquo;did they help?&rdquo; email), the helper receives <strong>US$5 TransitVault credit</strong> as a thank-you,
-            unless they chose to help for free.
+            &ldquo;did they help?&rdquo; email), the saved card is charged the fee and the helper receives{" "}
+            <strong>US$5 TransitVault credit</strong> as a thank-you, unless they chose to help for free.
           </li>
           <li>
-            <strong>The fee isn&apos;t refundable as cash</strong>, except as below. If the family tells us the helper{" "}
-            <strong>didn&apos;t show</strong>, the full fee comes back as TransitVault credit. If you&apos;d rather have the
-            card part refunded, ask us within 30 days via <A href="/contact">Contact us</A>; card refunds are{" "}
-            <strong>at our discretion</strong> and come back out of the credit we gave you, so they aren&apos;t possible once
-            that credit has been spent.
+            If the family tells us the helper <strong>didn&apos;t show</strong>, or the helper withdraws before the trip,{" "}
+            <strong>nothing is charged</strong> — the card is never debited. If an on-success charge can&apos;t be taken (for
+            example the card was declined), we email a secure link to pay the fee.
           </li>
           <li>
-            We may change the fee or switch paid help off. Changes don&apos;t affect a trip you have already paid for.
+            We may change the fee or switch paid help off. Changes don&apos;t affect a trip already charged.
           </li>
           <li>Nothing here limits any refund right you have under laws that can&apos;t be excluded.</li>
         </UL>

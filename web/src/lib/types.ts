@@ -122,6 +122,10 @@ export type Acceptance = {
   rewardDeclined: boolean;
   rewardReleasedAt: string | null;
   rewardCreditedCents: number;
+  /** Poster only: when the $10 was actually collected (null until success). */
+  chargedAt: string | null;
+  /** Poster only: the on-success charge hasn't landed; pay via `checkoutUrl`. */
+  paymentOutstanding: boolean;
   refundedAt: string | null;
 };
 

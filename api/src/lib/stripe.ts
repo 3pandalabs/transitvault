@@ -44,6 +44,17 @@ async function stripePost<T>(cfg: StripeConfig, path: string, body: Record<strin
   return json;
 }
 
+async function stripeGet<T>(cfg: StripeConfig, path: string): Promise<T> {
+  const res = await fetch(`${cfg.apiBase.replace(/\/$/, "")}${path}`, {
+    method: "GET",
+    headers: { authorization: `Bearer ${cfg.secretKey}` },
+    signal: AbortSignal.timeout(15_000),
+  });
+  const json = (await res.json().catch(() => null)) as (T & { error?: { message?: string } }) | null;
+  if (!res.ok || !json) throw new StripeError(res.status, json?.error?.message ?? `stripe ${path} failed (${res.status})`);
+  return json;
+}
+
 export type CheckoutSession = { id: string; url: string | null };
 
 /**
@@ -84,8 +95,66 @@ export function createCheckoutSession(
   );
 }
 
-export function createRefund(cfg: StripeConfig, o: { paymentIntentId: string; acceptanceId: string }): Promise<{ id: string; status: string }> {
-  return stripePost(cfg, "/v1/refunds", { payment_intent: o.paymentIntentId, metadata: { acceptance_id: o.acceptanceId } }, `refund-${o.acceptanceId}`);
+/**
+ * Charge-on-success: a Checkout session in `setup` mode. It collects and saves
+ * a card (creating a Stripe Customer + SetupIntent) and charges NOTHING. We
+ * charge the saved card later, off-session, only if the trip is confirmed
+ * helped (see chargeOffSession).
+ */
+export function createSetupSession(
+  cfg: StripeConfig,
+  o: { acceptanceId: string; currency: string; customerEmail: string; successUrl: string; cancelUrl: string; expiresAt: Date },
+): Promise<CheckoutSession> {
+  return stripePost<CheckoutSession>(
+    cfg,
+    "/v1/checkout/sessions",
+    {
+      mode: "setup",
+      // Required in setup mode when allowed_payment_method_types isn't set.
+      currency: o.currency,
+      customer_creation: "always",
+      client_reference_id: o.acceptanceId,
+      customer_email: o.customerEmail,
+      metadata: { acceptance_id: o.acceptanceId },
+      setup_intent_data: { metadata: { acceptance_id: o.acceptanceId } },
+      success_url: o.successUrl,
+      cancel_url: o.cancelUrl,
+      expires_at: Math.floor(o.expiresAt.getTime() / 1000),
+    },
+    `setup-${o.acceptanceId}`,
+  );
+}
+
+/** The SetupIntent behind a completed `setup` session: the saved card + customer. */
+export function getSetupIntent(cfg: StripeConfig, id: string): Promise<{ payment_method: string | null; customer: string | null }> {
+  return stripeGet(cfg, `/v1/setup_intents/${encodeURIComponent(id)}`);
+}
+
+/**
+ * Charge a previously saved card off-session for the fee. `off_session` with
+ * `confirm` attempts the charge immediately; it throws (StripeError) when the
+ * card is declined or needs authentication, which the caller turns into a
+ * recovery pay link.
+ */
+export function chargeOffSession(
+  cfg: StripeConfig,
+  o: { acceptanceId: string; customerId: string; paymentMethodId: string; amountCents: number; currency: string },
+): Promise<{ id: string; status: string }> {
+  return stripePost(
+    cfg,
+    "/v1/payment_intents",
+    {
+      amount: o.amountCents,
+      currency: o.currency,
+      customer: o.customerId,
+      payment_method: o.paymentMethodId,
+      off_session: true,
+      confirm: true,
+      statement_descriptor_suffix: STATEMENT_DESCRIPTOR_SUFFIX,
+      metadata: { acceptance_id: o.acceptanceId },
+    },
+    `charge-${o.acceptanceId}`,
+  );
 }
 
 // ---- webhooks --------------------------------------------------------------
@@ -134,8 +203,11 @@ export type StripeEvent = {
   data: {
     object: {
       id: string;
+      mode?: string; // "setup" (save card) | "payment" (recovery pay link)
       payment_status?: string;
       payment_intent?: string | null;
+      setup_intent?: string | null;
+      customer?: string | null;
       client_reference_id?: string | null;
       metadata?: Record<string, string> | null;
     };

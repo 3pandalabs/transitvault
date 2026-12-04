@@ -1,8 +1,8 @@
 "use client";
 
-import { BadgeCheck, CreditCard, Gift, HandHeart, Info, ThumbsDown, ThumbsUp } from "lucide-react";
+import { Ban, BadgeCheck, CreditCard, Gift, HandHeart, Info, ThumbsDown, ThumbsUp } from "lucide-react";
 import { useEffect, useState } from "react";
-import { acceptHelper, answerOutcome, errorMessage, getConversation, getCredits, getPaymentsConfig, setRewardDeclined } from "@/lib/api";
+import { acceptHelper, answerOutcome, errorMessage, getConversation, getCredits, getPaymentsConfig, payFee, setRewardDeclined, withdrawOffer } from "@/lib/api";
 import { dateTime } from "@/lib/format";
 import { isInAndroidApp, useAction, useAsync } from "@/lib/hooks";
 import type { Conversation, Credits, PaymentsConfig } from "@/lib/types";
@@ -31,8 +31,8 @@ export function HelperTerms({ className }: { className?: string }) {
       <Info className="mt-0.5 size-3.5 shrink-0" />
       <span>
         Helpers are fellow travellers lending a hand, thanked with TransitVault credit. They are not hired escorts or a
-        service, and TransitVault doesn&apos;t provide assistance services. If a helper doesn&apos;t show, the fee comes back as
-        credit (contact us for a card refund).
+        service, and TransitVault doesn&apos;t provide assistance services. You&apos;re only charged if you confirm your helper
+        showed up — nothing upfront, and nothing if they don&apos;t show.
       </span>
     </p>
   );
@@ -80,17 +80,18 @@ function PosterPanel({ c, config, onChange, paid }: { c: Conversation; config: P
   if (a.status === "pending_payment") {
     return (
       <Panel>
-        <PanelTitle>Accept {who} as your helper</PanelTitle>
+        <PanelTitle>Confirm {who} as your helper</PanelTitle>
         {waiting ? (
-          <Loading label="Payment received, confirming…" />
+          <Loading label="Card saved, confirming…" />
         ) : (
           <>
             <p className="text-sm text-fg-muted">
-              {paid === "0" ? "Payment was cancelled. " : ""}Finish paying {money(a.cashCents ?? a.feeCents)} to confirm {who}. The checkout expires after 30 minutes.
+              {paid === "0" ? "That was cancelled. " : ""}Add a card to confirm {who}. You won&apos;t be charged now — only{" "}
+              {money(a.feeCents)} (less any TransitVault credit) if you later confirm they showed up. The page expires after 30 minutes.
             </p>
             {a.checkoutUrl ? (
               <a href={a.checkoutUrl} className="mt-3 inline-flex h-10 items-center gap-2 rounded-full bg-accent px-4 text-sm font-medium text-accent-fg hover:opacity-90">
-                <CreditCard className="size-4" /> Continue to payment
+                <CreditCard className="size-4" /> Add card to confirm
               </a>
             ) : null}
           </>
@@ -106,18 +107,30 @@ function PosterPanel({ c, config, onChange, paid }: { c: Conversation; config: P
           <BadgeCheck className="size-5 text-emerald-600" /> {who} is your confirmed helper
         </span>
       </PanelTitle>
-      <p className="text-sm text-fg-muted">
-        {a.cashCents ? `You paid ${money(a.cashCents)} by card` : "Paid with your TransitVault credit"}
-        {a.cashCents && a.creditAppliedCents ? ` + ${money(a.creditAppliedCents)} credit` : ""}.
-        {a.outcome ? "" : a.canAnswer ? "" : " After the flight lands we'll email you to ask whether they helped."}
-      </p>
-      {a.outcome === "helped" ? (
-        <p className="mt-3 text-sm text-emerald-800">You confirmed {who} helped. Thank you!</p>
-      ) : a.outcome === "no_show" ? (
-        <p className="mt-3 text-sm text-fg">
-          You told us {who} didn&apos;t show. The {money(a.feeCents)} fee is back as TransitVault credit
-          {a.refundedAt ? ", and the card payment was refunded" : ". Prefer a card refund? Email support@3pandalabs.com"}.
+      {!a.outcome ? (
+        <p className="text-sm text-fg-muted">
+          {a.cashCents ? `Your card is saved. You'll be charged ${money(a.feeCents)}` : `Your TransitVault credit will cover the ${money(a.feeCents)} fee`}
+          {" "}only if you confirm {who} helped — nothing now, and nothing if they don&apos;t show.
+          {a.canAnswer ? "" : " After the flight lands we'll email you to ask whether they helped."}
         </p>
+      ) : null}
+      {a.outcome === "helped" ? (
+        a.paymentOutstanding ? (
+          <div className="space-y-2">
+            <p className="text-sm text-fg">
+              You confirmed {who} helped, but we couldn&apos;t charge your saved card for the {money(a.cashCents ?? a.feeCents)} fee.
+            </p>
+            <PayFeeButton c={c} />
+          </div>
+        ) : (
+          <p className="mt-3 text-sm text-emerald-800">
+            You confirmed {who} helped.{" "}
+            {a.cashCents ? `We charged ${money(a.cashCents)} to your card${a.creditAppliedCents ? ` (${money(a.creditAppliedCents)} from credit)` : ""}.` : `Your TransitVault credit covered the ${money(a.feeCents)} fee.`}{" "}
+            Thank you!
+          </p>
+        )
+      ) : a.outcome === "no_show" ? (
+        <p className="mt-3 text-sm text-fg">You told us {who} didn&apos;t show, so you were not charged.</p>
       ) : a.canAnswer ? (
         <OutcomeQuestion c={c} onChange={onChange} />
       ) : null}
@@ -145,18 +158,37 @@ function AcceptPanel({ c, config, onChange }: { c: Conversation; config: Payment
     <Panel>
       <PanelTitle>Accept {who} as your helper?</PanelTitle>
       <p className="text-sm text-fg-muted">
-        Agreed on the plan? Confirm {who} for this trip. It costs {money(config.feeCents)} per trip, charged only now; posting and
-        messaging stay free.{" "}
-        {applied ? (cash ? `${money(applied)} of your credit applies, so you pay ${money(cash)} by card.` : "Your TransitVault credit covers it.") : null}
+        Agreed on the plan? Confirm {who} for this trip. It&apos;s {money(config.feeCents)} per trip, charged only if you later
+        confirm they showed up — nothing now, and nothing if they don&apos;t show; posting and messaging stay free.{" "}
+        {applied ? (cash ? `${money(applied)} of your credit would apply, so you'd pay ${money(cash)} by card.` : "Your TransitVault credit covers it, so no card is needed.") : null}
       </p>
       <div className="mt-3">
         <Button onClick={accept} disabled={act.busy || credits.loading}>
-          <HandHeart /> {act.busy ? "Starting…" : cash ? `Accept and pay ${money(cash)}` : "Accept with credit"}
+          <HandHeart /> {act.busy ? "Starting…" : cash ? "Accept and add a card" : "Accept with credit"}
         </Button>
       </div>
       <ErrorText>{act.error}</ErrorText>
       <HelperTerms className="mt-3 flex gap-1.5 text-xs text-fg-muted" />
     </Panel>
+  );
+}
+
+/** Poster recovery: mint a fresh checkout for a fee the saved card couldn't take, then redirect. */
+function PayFeeButton({ c }: { c: Conversation }) {
+  const act = useAction();
+  const cash = c.acceptance?.cashCents ?? c.acceptance?.feeCents ?? 0;
+  const pay = () =>
+    void act.run(async () => {
+      const r = await payFee(c.id);
+      if (r.checkoutUrl) window.location.href = r.checkoutUrl;
+    }, errorMessage);
+  return (
+    <div>
+      <Button onClick={pay} disabled={act.busy}>
+        <CreditCard /> {act.busy ? "Starting…" : `Pay ${money(cash)}`}
+      </Button>
+      <ErrorText>{act.error}</ErrorText>
+    </div>
   );
 }
 
@@ -171,8 +203,7 @@ function OutcomeQuestion({ c, onChange }: { c: Conversation; onChange: (c: Conve
       {confirmNo ? (
         <div className="space-y-2 rounded-xl bg-bg-subtle p-3 text-sm">
           <p>
-            We&apos;ll return the {money(c.acceptance?.feeCents ?? 1000)} fee as TransitVault credit and {who} gets no credit. Want a card refund
-            instead? Email support@3pandalabs.com after this.
+            You won&apos;t be charged anything, and {who} gets no thank-you credit. If something felt unsafe, report them from the conversation.
           </p>
           <div className="flex flex-wrap gap-2">
             <Button variant="destructive" onClick={() => answer(false)} disabled={act.busy}>
@@ -193,7 +224,47 @@ function OutcomeQuestion({ c, onChange }: { c: Conversation; onChange: (c: Conve
           </Button>
         </div>
       )}
-      <p className="text-xs text-fg-muted">No answer within 48 hours of our email counts as &ldquo;yes&rdquo;.</p>
+      <p className="text-xs text-fg-muted">
+        Confirming &ldquo;yes&rdquo; charges your saved card the {money(c.acceptance?.feeCents ?? 1000)} fee (less any credit). No answer within 48 hours of our email counts as &ldquo;yes&rdquo;.
+      </p>
+      <ErrorText>{act.error}</ErrorText>
+    </div>
+  );
+}
+
+/** Helper's "I can no longer help": cancels the offer, notifies the family. */
+function WithdrawControl({ c, onChange }: { c: Conversation; onChange: (c: Conversation) => void }) {
+  const act = useAction();
+  const [open, setOpen] = useState(false);
+  const [reason, setReason] = useState("");
+  const who = c.otherParty.firstName;
+  const submit = () => void act.run(async () => onChange(await withdrawOffer(c.id, reason.trim() || undefined)), errorMessage);
+  if (!open) {
+    return (
+      <button type="button" onClick={() => setOpen(true)} className="mt-3 inline-flex items-center gap-1.5 text-xs text-fg-muted underline-offset-2 hover:underline">
+        <Ban className="size-3.5" /> I can no longer help
+      </button>
+    );
+  }
+  return (
+    <div className="mt-3 space-y-2 rounded-xl bg-bg-subtle p-3 text-sm">
+      <p>Let {who}&apos;s family know you can&apos;t help after all. Their post re-opens so others can offer, and nothing is charged.</p>
+      <textarea
+        value={reason}
+        onChange={(e) => setReason(e.target.value)}
+        maxLength={500}
+        rows={2}
+        placeholder="Reason (optional) — e.g. my flight changed"
+        className="w-full rounded-lg border border-line bg-bg p-2 text-sm"
+      />
+      <div className="flex flex-wrap gap-2">
+        <Button variant="destructive" onClick={submit} disabled={act.busy}>
+          <Ban /> {act.busy ? "Withdrawing…" : "Withdraw my offer"}
+        </Button>
+        <Button variant="ghost" onClick={() => setOpen(false)} disabled={act.busy}>
+          Keep helping
+        </Button>
+      </div>
       <ErrorText>{act.error}</ErrorText>
     </div>
   );
@@ -204,6 +275,7 @@ function HelperPanel({ c, config, onChange }: { c: Conversation; config: Payment
   const a = c.acceptance;
   const who = c.otherParty.firstName;
   const locked = Boolean(a?.outcome || a?.rewardReleasedAt);
+  const canWithdraw = !a?.outcome && !c.otherParty.deleted;
   const toggle = (declined: boolean) => void act.run(async () => onChange(await setRewardDeclined(c.id, declined)), errorMessage);
 
   return (
@@ -248,6 +320,7 @@ function HelperPanel({ c, config, onChange }: { c: Conversation; config: Payment
         </>
       )}
       <ErrorText>{act.error}</ErrorText>
+      {canWithdraw ? <WithdrawControl c={c} onChange={onChange} /> : null}
       <HelperTerms className="mt-3 flex gap-1.5 text-xs text-fg-muted" />
     </Panel>
   );

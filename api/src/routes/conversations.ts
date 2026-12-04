@@ -9,7 +9,7 @@ import { conversations, messages, needs, users } from "../db/schema.js";
 import { conflict, forbidden, invalid, notFound } from "../lib/errors.js";
 import { FLIGHT, normalizeFlightNumber } from "../lib/legs.js";
 import { sendMail, simpleMail } from "../lib/mailer.js";
-import { acceptanceView, acceptHelper, liveAcceptances, resolveOutcome, rewardCredited } from "../lib/payments.js";
+import { acceptanceView, acceptHelper, liveAcceptances, payFee, resolveOutcome, rewardCredited, withdrawOffer } from "../lib/payments.js";
 import { firstName, type Need } from "../lib/posts.js";
 import { isBlocked, thanksCounts } from "../lib/social.js";
 import { registerRateLimit } from "../plugins/rateLimit.js";
@@ -286,6 +286,27 @@ export async function conversationRoutes(fastify: FastifyInstance) {
     if (r.n.userId !== req.userId) throw notFound();
     if (otherPartyDeleted(r, req.userId!)) throw conflict("other_party_deleted");
     const { checkoutUrl } = await acceptHelper({ conversationId: r.c.id, posterId: req.userId!, log: req.log });
+    return { checkoutUrl, conversation: await viewOne(await load(r.c.id, req.userId!), req.userId!) };
+  });
+
+  // The helper pulls out before the trip is resolved. Cancels any acceptance,
+  // re-opens the need and emails the poster; nothing is charged/refunded.
+  app.post(
+    "/conversations/:id/withdraw",
+    { config: perUser(20), schema: { params, body: z.object({ reason: z.string().trim().max(500).optional() }) } },
+    async (req) => {
+      const r = await load(req.params.id, req.userId!);
+      if (r.c.helperId !== req.userId) throw notFound();
+      await withdrawOffer({ conversationId: r.c.id, needId: r.n.id, helperId: req.userId!, reason: req.body.reason ?? null, log: req.log });
+      return viewOne(await load(r.c.id, req.userId!), req.userId!);
+    },
+  );
+
+  // Poster pays a fee the saved card couldn't (on-success charge failed). Mints a fresh checkout.
+  app.post("/conversations/:id/pay-fee", { config: perUser(20), schema: { params } }, async (req) => {
+    const r = await load(req.params.id, req.userId!);
+    if (r.n.userId !== req.userId) throw notFound();
+    const { checkoutUrl } = await payFee({ conversationId: r.c.id, posterId: req.userId!, log: req.log });
     return { checkoutUrl, conversation: await viewOne(await load(r.c.id, req.userId!), req.userId!) };
   });
 
