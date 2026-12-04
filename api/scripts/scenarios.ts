@@ -211,6 +211,8 @@ function apiEnv(mockBase: string): NodeJS.ProcessEnv {
     STRIPE_API_BASE: mockBase,
     OPS_TOKEN: "",
     METRICS_TOKEN: "",
+    // user1 is the admin for the /admin/stats scenario.
+    ADMIN_EMAILS: "user1@scenarios.test",
     LOG_LEVEL: "warn",
   };
 }
@@ -819,6 +821,23 @@ async function scenario9(poster: User, helper: User) {
   fact(`off-session charge declined → recovery pay link → poster paid → fee collected; helper reward intact`);
 }
 
+async function scenario10(admin: User, nonAdmin: User) {
+  begin("10", "Admin stats: ADMIN_EMAILS gate + the aggregate numbers reflect the earlier scenarios");
+  const denied = await req("GET", "/admin/stats", nonAdmin.token);
+  check("a non-admin user → 403 forbidden", denied.status === 403 && denied.body?.error === "forbidden", `${denied.status} ${denied.body?.error}`);
+  const s = await call("GET", "/admin/stats", admin.token);
+  check("an admin user → 200 with stats", Boolean(s && typeof s.helpsCompleted === "number"));
+  check("helps completed reflect the paid trips (>= 5)", s.helpsCompleted >= 5, `${s.helpsCompleted}`);
+  check("no no-shows happened in the scenarios", s.noShows === 0, `${s.noShows}`);
+  check("at least one helper withdrawal (scenario 8)", s.helperWithdrawals >= 1, `${s.helperWithdrawals}`);
+  check("recovery cleared the failed charge (none needing recovery)", s.chargesNeedingRecovery === 0, `${s.chargesNeedingRecovery}`);
+  check("real card money was collected", s.cashCollectedCents > 0, `${usd(s.cashCollectedCents)}`);
+  check("helper rewards were distributed", s.creditsDistributedCents > 0, `${usd(s.creditsDistributedCents)}`);
+  check("rates are present and sane", s.rates && s.rates.matchRate >= 0 && s.rates.matchRate <= 1, JSON.stringify(s.rates));
+  check("top route is DEL → ORD (every scenario trip)", s.topRoutes[0]?.origin === "DEL" && s.topRoutes[0]?.destination === "ORD", JSON.stringify(s.topRoutes[0]));
+  fact(`admin stats: ${s.helpsCompleted} helps, ${usd(s.cashCollectedCents)} collected, ${usd(s.creditsDistributedCents)} rewards, ${s.helperWithdrawals} withdrawals`);
+}
+
 // ---- report --------------------------------------------------------------------------
 
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
@@ -913,6 +932,8 @@ try {
   await scenario8(u1, u5);
   console.log("\nScenario 9");
   await scenario9(u3, u6);
+  console.log("\nScenario 10");
+  await scenario10(u1, u2);
 } catch (err) {
   crashed = err;
   check("harness ran to completion", false, String(err));

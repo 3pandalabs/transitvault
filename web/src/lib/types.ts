@@ -131,6 +131,54 @@ export type Acceptance = {
 
 export type PaymentsConfig = { enabled: boolean; feeCents: number; rewardCents: number; currency: string };
 
+// ---- admin stats ----
+
+export type AdminRoute = { origin: string; destination: string; count: number };
+
+export type AdminStats = {
+  // Growth & users
+  users: number;
+  usersLast7d: number;
+  usersLast30d: number;
+  deletedAccounts: number;
+  // Needs & flights
+  needsTotal: number;
+  needsLast7d: number;
+  openNeeds: number;
+  foundNeeds: number;
+  upcomingNeeds7d: number;
+  hiddenNeeds: number;
+  flightsTotal: number;
+  flightsLast7d: number;
+  // Engagement
+  conversations: number;
+  needsWithConversation: number;
+  thanksGiven: number;
+  freeHelpConversations: number;
+  // Trust & safety
+  reportsTotal: number;
+  reportsLast7d: number;
+  blocks: number;
+  helpersWithStrikes: number;
+  totalStrikes: number;
+  // Paid help
+  confirmedActive: number;
+  pendingSetup: number;
+  helpsCompleted: number;
+  noShows: number;
+  helperWithdrawals: number;
+  chargesNeedingRecovery: number;
+  cashCollectedCents: number;
+  cashCollectedLast30dCents: number;
+  creditAppliedCents: number;
+  feesOutstandingCents: number;
+  creditsDistributedCents: number;
+  creditBalanceOutstandingCents: number;
+  // Derived (page only)
+  rates: { matchRate: number; reachOutRate: number; noShowRate: number; freeHelpRate: number };
+  topRoutes: AdminRoute[];
+};
+
 export type CreditReason = "helper_reward" | "fee_applied" | "fee_restored" | "no_show_refund" | "card_refund" | "account_deleted";
 
 /** api/ROUTES.md "Account deletion". */

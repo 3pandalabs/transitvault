@@ -69,6 +69,11 @@ const schema = z.object({
   // token; unset → those routes answer 503. Never shared with the web.
   OPS_TOKEN: optional,
 
+  // Admin stats (GET /admin/stats + the in-app /admin page): comma-separated
+  // emails allowed to view them. Checked against the signed-in user's own
+  // email. Empty → nobody is an admin (the endpoint/page always 403).
+  ADMIN_EMAILS: optional,
+
   GIT_COMMIT: optional,
   SOURCE_COMMIT: optional,
 });
@@ -91,6 +96,7 @@ const e = parsed.data;
 export const env = {
   ...e,
   CORS_ORIGINS: [e.WEB_ORIGIN, ...e.CORS_ORIGINS.split(",").map((s) => s.trim()).filter(Boolean)],
+  ADMIN_EMAILS: e.ADMIN_EMAILS.split(",").map((s) => s.trim().toLowerCase()).filter(Boolean),
   // Coolify injects SOURCE_COMMIT at runtime; GIT_COMMIT is a manual override.
   GIT_COMMIT: e.SOURCE_COMMIT || e.GIT_COMMIT || "unknown",
   // A half-configured flag stays off (logged once at boot by lib/payments.ts).

@@ -6,6 +6,7 @@
 // check stays the only authorization boundary.
 
 import type {
+  AdminStats,
   AuthResponse,
   BlockedUser,
   Conversation,
@@ -241,6 +242,7 @@ export const sayThanks = (id: string, note?: string) =>
 
 // ---- paid help ----
 
+export const getAdminStats = () => call<AdminStats>("/admin/stats");
 export const getPaymentsConfig = () => call<PaymentsConfig>("/payments/config", { auth: false });
 export const getCredits = () => call<Credits>("/me/credits");
 export const acceptHelper = (conversationId: string) =>

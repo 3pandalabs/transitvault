@@ -247,7 +247,15 @@ AirportHelp = {
 
 **Where it shows.** Web: the need page (owner inside the "Before the flight" checklist, helpers as a panel), the poster's checklist in a conversation, and the public preview `/n/:id`. Email: the travel-day "sorry, no one offered to help" mail and the poster's "helper confirmed" mail. Each lists "Book official airport assistance at <Airport>: <Provider> (paid, <authority>)" per airport with an entry, and always "Ask <airline> for free wheelchair / special assistance, at least 48 hours before the flight". Email links are absolute on `PUBLIC_API_URL`.
 
-**Metrics.** `GET /metrics` `counts` gains `assistClicks` (all time) and `assistClicksLast30d`.
+**Metrics.** `GET /metrics` `counts` gains `assistClicks` (all time) and `assistClicksLast30d`, plus paid-help totals: `helpsCompleted`, `noShows`, `helperWithdrawals`, `confirmedActivePaidHelp`, `feesCollectedCents`, `feesOutstandingCents`, `creditsDistributedCents`, `creditBalanceOutstandingCents`.
+
+## Admin
+
+TransitVault has **no roles**; admin is a thin email allowlist (`ADMIN_EMAILS`, comma-separated, matched against the signed-in user's own email). The in-app `/admin` page reads this.
+
+| Method | Path | Auth | Result |
+|---|---|---|---|
+| GET | `/admin/stats` | user in `ADMIN_EMAILS` | `{ users, needsTotal, needsLast7d, openNeeds, foundNeeds, flightsTotal, conversations, paidHelp: { confirmedActive, pendingSetup, helpsCompleted, noShows, helperWithdrawals, cashCollectedCents, creditAppliedCents, feesOutstandingCents, creditsDistributedCents, creditBalanceOutstandingCents } }`. 403 `forbidden` for any non-admin (including when `ADMIN_EMAILS` is empty). |
 
 ## Rate limits
 
