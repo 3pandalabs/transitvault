@@ -4,6 +4,7 @@ import type { FastifyInstance } from "fastify";
 import { db } from "../db/index.js";
 import { env } from "../env.js";
 import { cpuPercentOfOneCore, requestsLastHour } from "../metrics/collector.js";
+import { rawStats } from "../lib/stats.js";
 
 // Ops-only endpoint scraped server-side by admin.3pandalabs.com. Own bearer
 // token (METRICS_TOKEN, optional -> 503), aggregate counts only. The envelope
@@ -63,6 +64,7 @@ export async function metricsRoutes(app: FastifyInstance) {
     const c = counts.rows[0];
     const d = database.rows[0];
     const mem = process.memoryUsage();
+    const s = await rawStats();
     return {
       app: "transitvault",
       collectedAt: new Date().toISOString(),
@@ -80,6 +82,32 @@ export async function metricsRoutes(app: FastifyInstance) {
         // Outbound clicks to official airport-assistance providers (referral volume).
         assistClicks: c.assist_clicks,
         assistClicksLast30d: c.assist_clicks_last_30d,
+        // Growth & engagement (lib/stats.ts).
+        usersLast7d: s.usersLast7d,
+        usersLast30d: s.usersLast30d,
+        deletedAccounts: s.deletedAccounts,
+        flightsLast7d: s.flightsLast7d,
+        upcomingNeeds7d: s.upcomingNeeds7d,
+        needsWithConversation: s.needsWithConversation,
+        thanksGiven: s.thanksGiven,
+        freeHelpConversations: s.freeHelpConversations,
+        // Trust & safety.
+        reportsTotal: s.reportsTotal,
+        hiddenNeeds: s.hiddenNeeds,
+        blocks: s.blocks,
+        helpersWithStrikes: s.helpersWithStrikes,
+        totalStrikes: s.totalStrikes,
+        // Paid help (api/ROUTES.md "Paid help"): helps, charges and credit.
+        helpsCompleted: s.helpsCompleted,
+        noShows: s.noShows,
+        helperWithdrawals: s.helperWithdrawals,
+        confirmedActivePaidHelp: s.confirmedActive,
+        chargesNeedingRecovery: s.chargesNeedingRecovery,
+        feesCollectedCents: s.cashCollectedCents,
+        feesCollectedLast30dCents: s.cashCollectedLast30dCents,
+        feesOutstandingCents: s.feesOutstandingCents,
+        creditsDistributedCents: s.creditsDistributedCents,
+        creditBalanceOutstandingCents: s.creditBalanceOutstandingCents,
       },
       traffic: { apiRequestsLastHour: requestsLastHour() },
       process: { rssBytes: mem.rss, heapUsedBytes: mem.heapUsed, cpuPercentOfOneCore: cpuPercentOfOneCore() },
