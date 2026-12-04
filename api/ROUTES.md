@@ -33,7 +33,7 @@ Phase 1 is a **needs board**. Someone posts a need ("my mom is flying Delhi → 
 
 `AuthResponse = { accessToken, refreshToken, user: User }`
 
-`User = { id, email, name, phone, alertsEnabled, createdAt }`. One kind of account: anyone can post a need and anyone can reach out.
+`User = { id, email, name, phone, alertsEnabled, isAdmin, createdAt }`. One kind of account: anyone can post a need and anyone can reach out. `isAdmin` (email in `ADMIN_EMAILS`) only reveals the `/admin` link in the web nav; the API gates `/admin/stats` itself.
 
 ## Me
 

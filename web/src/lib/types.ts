@@ -1,6 +1,6 @@
 // Response and request shapes from api/ROUTES.md.
 
-export type User = { id: string; email: string; name: string; phone: string; alertsEnabled: boolean; createdAt: string };
+export type User = { id: string; email: string; name: string; phone: string; alertsEnabled: boolean; isAdmin: boolean; createdAt: string };
 export type Me = { user: User };
 export type AuthResponse = { accessToken: string; refreshToken: string; user: User };
 

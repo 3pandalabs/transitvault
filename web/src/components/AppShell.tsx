@@ -5,7 +5,7 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { ApiError, logout } from "@/lib/api";
-import { SessionProvider, takeExit, useHydrated, useMeLoader, useSignedIn } from "@/lib/session";
+import { SessionProvider, takeExit, useHydrated, useMeLoader, useSession, useSignedIn } from "@/lib/session";
 import { cn } from "@/lib/utils";
 import { Backdrop } from "./Backdrop";
 import { LoadError, Loading } from "./common";
@@ -62,10 +62,13 @@ const LINKS = [
   { href: "/messages", label: "Messages" },
   { href: "/profile", label: "Profile" },
 ];
+// Operators only (api/ROUTES.md "Admin"): appended when the session is admin.
+const ADMIN_LINK = { href: "/admin", label: "Admin" };
 
 /** The most specific nav link that matches the current path. */
-function activeHref(pathname: string): string | undefined {
-  return LINKS.map((l) => l.href)
+function activeHref(pathname: string, links: typeof LINKS): string | undefined {
+  return links
+    .map((l) => l.href)
     .filter((h) => pathname === h || pathname.startsWith(`${h}/`))
     .sort((a, b) => b.length - a.length)[0];
 }
@@ -73,6 +76,7 @@ function activeHref(pathname: string): string | undefined {
 function Header() {
   const pathname = usePathname();
   const router = useRouter();
+  const { user } = useSession();
   const [open, setOpen] = useState(false);
 
   async function signOut() {
@@ -80,8 +84,9 @@ function Header() {
     router.replace("/login");
   }
 
-  const active = activeHref(pathname);
-  const nav = LINKS.map((l) => (
+  const links = user.isAdmin ? [...LINKS, ADMIN_LINK] : LINKS;
+  const active = activeHref(pathname, links);
+  const nav = links.map((l) => (
     <Link
       key={l.href}
       href={l.href}
