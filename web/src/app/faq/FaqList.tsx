@@ -20,7 +20,8 @@ const L = ({ href, children }: { href: string; children: React.ReactNode }) => (
 function items(c: PaymentsConfig | undefined): Item[] {
   const paid = Boolean(c?.enabled);
   const fee = money(c?.feeCents ?? 1000);
-  const reward = money(c?.rewardCents ?? 500);
+  const pointsPerHelp = c?.pointsPerHelp ?? 5;
+  const redeemPoints = c?.redeemPoints ?? 20;
   return [
     {
       q: "What is TransitVault?",
@@ -39,7 +40,7 @@ function items(c: PaymentsConfig | undefined): Item[] {
           Posting a trip, browsing, reaching out, messaging and posting &ldquo;I&apos;m flying&rdquo; are all free. A family
           pays <strong>{fee} per trip</strong> only if they confirm their helper showed up — nothing when they accept, and
           nothing if the helper doesn&apos;t show. When a family accepts a helper they save a card; it&apos;s charged only on
-          that confirmation. The helper then gets {reward} TransitVault credit as a thank-you after the trip (or helps for free).
+          that confirmation. The helper earns {pointsPerHelp} TransitVault points as a thank-you after the trip (or helps for free); {redeemPoints} points make one of their own family&apos;s trips free.
         </p>
       ) : (
         <p>Yes. Posting a trip, browsing, reaching out and messaging are all free.</p>
@@ -115,12 +116,13 @@ function items(c: PaymentsConfig | undefined): Item[] {
     },
     {
       paid: true,
-      q: "What is TransitVault credit, and how do I use it?",
+      q: "What are TransitVault points, and how do I use them?",
       a: (
         <p>
-          Credit is a thank-you balance in your account: helpers earn {reward} after a trip they helped on. It comes off your
-          own fee automatically the next time you confirm a helper. It has no cash value, can&apos;t be withdrawn or
-          transferred, and is forfeited if you delete your account. Your balance is in <L href="/profile">Profile</L>.
+          Points are a thank-you balance in your account: helpers earn {pointsPerHelp} points for each trip they helped on.
+          When you have {redeemPoints} points you can redeem them to make one of your own family&apos;s trips free (instead of
+          paying the {fee} fee). Points have no cash value, can&apos;t be withdrawn or transferred, and are forfeited if you
+          delete your account. Your balance is in <L href="/profile">Profile</L>.
         </p>
       ),
     },
@@ -141,7 +143,7 @@ function items(c: PaymentsConfig | undefined): Item[] {
       a: (
         <p>
           Of course. Tick &ldquo;I&apos;m helping for free&rdquo; when you reach out (or later, in the conversation) and you
-          won&apos;t receive the {reward} credit. The family&apos;s fee stays the same either way.
+          won&apos;t receive the {pointsPerHelp} points. The family&apos;s fee stays the same either way.
         </p>
       ),
     },

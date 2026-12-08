@@ -129,7 +129,15 @@ export type Acceptance = {
   refundedAt: string | null;
 };
 
-export type PaymentsConfig = { enabled: boolean; feeCents: number; rewardCents: number; currency: string };
+export type PaymentsConfig = {
+  enabled: boolean;
+  feeCents: number;
+  rewardCents: number;
+  currency: string;
+  pointsPerHelp: number;
+  redeemPoints: number;
+  centsPerPoint: number;
+};
 
 // ---- admin stats ----
 

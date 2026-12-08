@@ -13,6 +13,8 @@ import { Button } from "./ui/button";
 // the API has payments off, so the free board looks exactly as before.
 
 export const money = (cents: number) => `$${(cents / 100).toFixed(cents % 100 ? 2 : 0)}`;
+/** Cents → whole TransitVault points (balance is stored in cents; 1 point = centsPerPoint). */
+export const points = (cents: number, centsPerPoint: number) => Math.round(cents / centsPerPoint);
 
 export function usePaymentsConfig(): PaymentsConfig | undefined {
   const config = useAsync(getPaymentsConfig, "payments-config").data;
@@ -30,7 +32,7 @@ export function HelperTerms({ className }: { className?: string }) {
     <p className={className ?? "flex gap-1.5 text-xs text-fg-muted"}>
       <Info className="mt-0.5 size-3.5 shrink-0" />
       <span>
-        Helpers are fellow travellers lending a hand, thanked with TransitVault credit. They are not hired escorts or a
+        Helpers are fellow travellers lending a hand, thanked with TransitVault points. They are not hired escorts or a
         service, and TransitVault doesn&apos;t provide assistance services. You&apos;re only charged if you confirm your helper
         showed up — nothing upfront, and nothing if they don&apos;t show.
       </span>
@@ -46,7 +48,7 @@ export function FreeHelpCheckbox({ config, checked, onChange }: { config: Paymen
       <span>
         I&apos;m helping for free.{" "}
         <span className="text-fg-muted">
-          Otherwise, if the family accepts you, you get {money(config.rewardCents)} TransitVault credit after the trip.
+          Otherwise, if the family accepts you, you get {config.pointsPerHelp} TransitVault points after the trip ({config.redeemPoints} points = a free trip for your own family).
         </span>
       </span>
     </label>
@@ -109,8 +111,9 @@ function PosterPanel({ c, config, onChange, paid }: { c: Conversation; config: P
       </PanelTitle>
       {!a.outcome ? (
         <p className="text-sm text-fg-muted">
-          {a.cashCents ? `Your card is saved. You'll be charged ${money(a.feeCents)}` : `Your TransitVault credit will cover the ${money(a.feeCents)} fee`}
-          {" "}only if you confirm {who} helped — nothing now, and nothing if they don&apos;t show.
+          {a.cashCents
+            ? `Your card is saved. You'll be charged ${money(a.feeCents)} only if you confirm ${who} helped — nothing now, and nothing if they don't show.`
+            : `This trip is free — you redeemed ${config.redeemPoints} points. They're spent only if you confirm ${who} helped, and kept if they don't show.`}
           {a.canAnswer ? "" : " After the flight lands we'll email you to ask whether they helped."}
         </p>
       ) : null}
@@ -125,7 +128,7 @@ function PosterPanel({ c, config, onChange, paid }: { c: Conversation; config: P
         ) : (
           <p className="mt-3 text-sm text-emerald-800">
             You confirmed {who} helped.{" "}
-            {a.cashCents ? `We charged ${money(a.cashCents)} to your card${a.creditAppliedCents ? ` (${money(a.creditAppliedCents)} from credit)` : ""}.` : `Your TransitVault credit covered the ${money(a.feeCents)} fee.`}{" "}
+            {a.cashCents ? `We charged ${money(a.cashCents)} to your card.` : `Your ${config.redeemPoints} points covered this trip — free.`}{" "}
             Thank you!
           </p>
         )
@@ -143,12 +146,13 @@ function AcceptPanel({ c, config, onChange }: { c: Conversation; config: Payment
   const credits = useAsync(getCredits, "credits");
   const who = c.otherParty.firstName;
   const balance = credits.data?.balanceCents ?? 0;
-  const applied = Math.min(balance, config.feeCents);
-  const cash = config.feeCents - applied;
+  const pts = points(balance, config.centsPerPoint);
+  const canRedeem = balance >= config.feeCents;
+  const toGo = Math.max(0, config.redeemPoints - pts);
 
-  function accept() {
+  function accept(redeem: boolean) {
     void act.run(async () => {
-      const r = await acceptHelper(c.id);
+      const r = await acceptHelper(c.id, redeem);
       if (r.checkoutUrl) window.location.href = r.checkoutUrl;
       else onChange(r.conversation);
     }, errorMessage);
@@ -159,12 +163,23 @@ function AcceptPanel({ c, config, onChange }: { c: Conversation; config: Payment
       <PanelTitle>Accept {who} as your helper?</PanelTitle>
       <p className="text-sm text-fg-muted">
         Agreed on the plan? Confirm {who} for this trip. It&apos;s {money(config.feeCents)} per trip, charged only if you later
-        confirm they showed up — nothing now, and nothing if they don&apos;t show; posting and messaging stay free.{" "}
-        {applied ? (cash ? `${money(applied)} of your credit would apply, so you'd pay ${money(cash)} by card.` : "Your TransitVault credit covers it, so no card is needed.") : null}
+        confirm they showed up — nothing now, and nothing if they don&apos;t show; posting and messaging stay free.
       </p>
-      <div className="mt-3">
-        <Button onClick={accept} disabled={act.busy || credits.loading}>
-          <HandHeart /> {act.busy ? "Starting…" : cash ? "Accept and add a card" : "Accept with credit"}
+      {credits.loading ? null : (
+        <p className="mt-2 text-sm text-fg-muted">
+          {canRedeem
+            ? `You have ${pts} points — redeem ${config.redeemPoints} to make this trip free.`
+            : `You have ${pts} ${pts === 1 ? "point" : "points"}. ${toGo} more earns a free trip (${config.redeemPoints} points).`}
+        </p>
+      )}
+      <div className="mt-3 flex flex-wrap gap-2">
+        {canRedeem ? (
+          <Button onClick={() => accept(true)} disabled={act.busy || credits.loading}>
+            <Gift /> {act.busy ? "Starting…" : `Redeem ${config.redeemPoints} points — free trip`}
+          </Button>
+        ) : null}
+        <Button variant={canRedeem ? "outline" : undefined} onClick={() => accept(false)} disabled={act.busy || credits.loading}>
+          <HandHeart /> {act.busy ? "Starting…" : `Accept and add a card (${money(config.feeCents)})`}
         </Button>
       </div>
       <ErrorText>{act.error}</ErrorText>
@@ -225,7 +240,11 @@ function OutcomeQuestion({ c, onChange }: { c: Conversation; onChange: (c: Conve
         </div>
       )}
       <p className="text-xs text-fg-muted">
-        Confirming &ldquo;yes&rdquo; charges your saved card the {money(c.acceptance?.feeCents ?? 1000)} fee (less any credit). No answer within 48 hours of our email counts as &ldquo;yes&rdquo;.
+        Confirming &ldquo;yes&rdquo;{" "}
+        {c.acceptance?.cashCents === 0
+          ? "spends the 20 points you redeemed"
+          : `charges your saved card the ${money(c.acceptance?.feeCents ?? 1000)} fee`}
+        . No answer within 48 hours of our email counts as &ldquo;yes&rdquo;.
       </p>
       <ErrorText>{act.error}</ErrorText>
     </div>
@@ -282,7 +301,7 @@ function HelperPanel({ c, config, onChange }: { c: Conversation; config: Payment
     <Panel>
       <PanelTitle>
         <span className="inline-flex items-center gap-2">
-          <Gift className="size-5 text-accent" /> Thank-you credit
+          <Gift className="size-5 text-accent" /> Thank-you points
         </span>
       </PanelTitle>
       {a?.status === "confirmed" ? (
@@ -294,7 +313,7 @@ function HelperPanel({ c, config, onChange }: { c: Conversation; config: Payment
       ) : null}
       {a?.outcome === "helped" ? (
         <p className="text-sm text-emerald-800">
-          {a.rewardCreditedCents ? `${who}'s family confirmed you helped: ${money(a.rewardCreditedCents)} credit is in your account.` : `${who}'s family confirmed you helped. Thank you for helping for free!`}
+          {a.rewardCreditedCents ? `${who}'s family confirmed you helped: ${points(a.rewardCreditedCents, config.centsPerPoint)} TransitVault points are in your account.` : `${who}'s family confirmed you helped. Thank you for helping for free!`}
         </p>
       ) : a?.outcome === "no_show" ? (
         <p className="text-sm text-fg">{who}&apos;s family told us the meet-up didn&apos;t happen, so no credit was issued.</p>
@@ -302,8 +321,8 @@ function HelperPanel({ c, config, onChange }: { c: Conversation; config: Payment
         <>
           <p className="text-sm text-fg-muted">
             {c.rewardDeclined
-              ? "You're helping for free: no credit will be issued."
-              : `If ${who} accepts you and confirms you helped, you get ${money(config.rewardCents)} TransitVault credit, usable on your own family's trips. It isn't cash.`}
+              ? "You're helping for free: no points will be issued."
+              : `If ${who} accepts you and confirms you helped, you get ${config.pointsPerHelp} TransitVault points. Reach ${config.redeemPoints} points and your own family's next trip is free. They aren't cash.`}
           </p>
           {!locked ? (
             <label className="mt-3 flex items-center gap-2 text-sm">
@@ -328,45 +347,55 @@ function HelperPanel({ c, config, onChange }: { c: Conversation; config: Payment
 
 const REASON: Record<Credits["entries"][number]["reason"], string> = {
   helper_reward: "Thank-you for helping",
-  fee_applied: "Used for a helper fee",
+  fee_applied: "Redeemed for a free trip",
   fee_restored: "Unused fee returned",
   no_show_refund: "Refund: helper didn't show",
   card_refund: "Refunded to your card instead",
   account_deleted: "Forfeited: account deleted",
 };
 
-/** Profile: the TransitVault credit balance and its history. */
+/** Profile: the TransitVault points balance and its history. */
 export function CreditPanel() {
   const config = usePaymentsConfig();
   const credits = useAsync(getCredits, "credits");
   if (!config) return null;
   if (!config.enabled && !credits.data?.entries.length) return null;
+  const pts = points(credits.data?.balanceCents ?? 0, config.centsPerPoint);
+  const toGo = Math.max(0, config.redeemPoints - pts);
   return (
     <Panel>
-      <PanelTitle>TransitVault credit</PanelTitle>
+      <PanelTitle>TransitVault points</PanelTitle>
       {credits.error ? (
         <LoadError error={credits.error} onRetry={credits.reload} />
       ) : !credits.data ? (
         <Loading />
       ) : (
         <>
-          <p className="text-2xl font-semibold">{money(credits.data.balanceCents)}</p>
+          <p className="text-2xl font-semibold">
+            {pts} {pts === 1 ? "point" : "points"}
+          </p>
           <p className="mt-1 text-sm text-fg-muted">
-            Comes off your own {money(config.feeCents)} fee next time you accept a helper. It isn&apos;t cash and can&apos;t be withdrawn.
+            {toGo === 0
+              ? `Redeem ${config.redeemPoints} points to make your next trip free.`
+              : `${toGo} more ${toGo === 1 ? "point" : "points"} unlock a free trip (${config.redeemPoints} points).`}{" "}
+            Points aren&apos;t cash and can&apos;t be withdrawn.
           </p>
           {credits.data.entries.length ? (
             <ul className="mt-3 divide-y divide-line text-sm">
-              {credits.data.entries.map((e) => (
-                <li key={e.id} className="flex justify-between gap-3 py-2">
-                  <span>
-                    {REASON[e.reason]} <span className="text-fg-muted">· {dateTime(e.createdAt)}</span>
-                  </span>
-                  <span className={e.amountCents > 0 ? "text-emerald-700" : "text-fg-muted"}>
-                    {e.amountCents > 0 ? "+" : "−"}
-                    {money(Math.abs(e.amountCents))}
-                  </span>
-                </li>
-              ))}
+              {credits.data.entries.map((e) => {
+                const p = points(Math.abs(e.amountCents), config.centsPerPoint);
+                return (
+                  <li key={e.id} className="flex justify-between gap-3 py-2">
+                    <span>
+                      {REASON[e.reason]} <span className="text-fg-muted">· {dateTime(e.createdAt)}</span>
+                    </span>
+                    <span className={e.amountCents > 0 ? "text-emerald-700" : "text-fg-muted"}>
+                      {e.amountCents > 0 ? "+" : "−"}
+                      {p} {p === 1 ? "pt" : "pts"}
+                    </span>
+                  </li>
+                );
+              })}
             </ul>
           ) : null}
         </>

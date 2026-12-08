@@ -1,11 +1,11 @@
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
-import { and, desc, eq, inArray, isNull, lt, lte, ne, sql } from "drizzle-orm";
+import { and, desc, eq, gt, inArray, isNull, lt, lte, ne, sql } from "drizzle-orm";
 import type { FastifyBaseLogger } from "fastify";
 import { db, type DbOrTx } from "../db/index.js";
 import { conversations, creditEntries, helperAcceptances, needs, users } from "../db/schema.js";
 import { env } from "../env.js";
 import { conflict, forbidden, notFound, unavailable } from "./errors.js";
-import { CURRENCY, dollars, FEE_CENTS, REWARD_CENTS, splitFee } from "./fees.js";
+import { CURRENCY, dollars, FEE_CENTS, POINTS_PER_HELP, REDEEM_POINTS, REWARD_CENTS, toPoints } from "./fees.js";
 import { FEEDBACK_WINDOW_MS, landingSchedule } from "./landing.js";
 import { assistMailBlock } from "./assist.js";
 import { choiceMail, sendMail, simpleMail, type Mail } from "./mailer.js";
@@ -19,11 +19,15 @@ import { chargeOffSession, createCheckoutSession, createSetupSession, getSetupIn
 //   accept (poster) ──► pending_payment ──(setup webhook: card saved, or credit covers it)──► confirmed
 //         │                    └──(setup session expired / abandoned)──► cancelled (nothing to refund)
 //         └──(helper withdraws, before resolution)──► cancelled, need re-opens, poster emailed
+//   A poster with REDEEM_POINTS (20) points can redeem them at accept for a free
+//   trip: confirmed cardless, the points settled only on success (charge-on-success
+//   for credit too). Without redeeming, the card is saved and the $10 is charged.
 //   last leg lands + 4 h ──► email poster "Did <helper> help?" (Yes / No)
-//         Yes, or no answer in 48 h ──► charge the saved card $10 (minus credit) off-session;
-//                helper gets $5 credit (unless they declined it). Charge failed ──► email a
+//         Yes, or no answer in 48 h ──► settle the fee: a redemption spends the 20
+//                points, otherwise the saved card is charged $10 off-session. The
+//                helper gets 5 points (unless they declined). Charge failed ──► email a
 //                one-click Stripe pay link; `chargeError` stays set until it's paid.
-//         No ──► NOTHING is charged (no card ever hit), no helper credit, +1 strike on the helper.
+//         No ──► NOTHING is charged and NO points are spent, no helper reward, +1 strike.
 //
 // Everything is idempotent conditional updates, so the hourly sweep, webhook
 // retries and double clicks can overlap safely. Every email is fail-soft.
@@ -41,7 +45,15 @@ const stripeCfg = (): StripeConfig | null =>
   env.STRIPE_SECRET_KEY ? { secretKey: env.STRIPE_SECRET_KEY, apiBase: env.STRIPE_API_BASE } : null;
 
 export function paymentsConfig() {
-  return { enabled: env.PAYMENTS_ENABLED, feeCents: FEE_CENTS, rewardCents: REWARD_CENTS, currency: CURRENCY };
+  return {
+    enabled: env.PAYMENTS_ENABLED,
+    feeCents: FEE_CENTS,
+    rewardCents: REWARD_CENTS,
+    currency: CURRENCY,
+    pointsPerHelp: POINTS_PER_HELP,
+    redeemPoints: REDEEM_POINTS,
+    centsPerPoint: FEE_CENTS / REDEEM_POINTS,
+  };
 }
 
 export function logPaymentsMode(log: FastifyBaseLogger) {
@@ -150,7 +162,7 @@ async function cancelPending(q: DbOrTx, a: Acceptance): Promise<boolean> {
  * Checkout URL to send them to, or null when their credit covered the fee
  * and the helper is already confirmed.
  */
-export async function acceptHelper(o: { conversationId: string; posterId: string; log: FastifyBaseLogger }): Promise<{ checkoutUrl: string | null }> {
+export async function acceptHelper(o: { conversationId: string; posterId: string; redeem?: boolean; log: FastifyBaseLogger }): Promise<{ checkoutUrl: string | null }> {
   if (!env.PAYMENTS_ENABLED) throw conflict("payments_disabled");
   const [row] = await db
     .select({ c: conversations, n: needs, email: users.email })
@@ -186,11 +198,30 @@ export async function acceptHelper(o: { conversationId: string; posterId: string
       }
       await cancelPending(tx, existing);
     }
-    // No money moves now. Record a tentative full-cash split (the real credit
-    // split is computed when the card is charged on success); nothing is
-    // deducted here. If the poster's credit already covers the whole fee we can
-    // skip the card and confirm at once.
-    const coversWithCredit = (await creditBalance(o.posterId, tx)) >= FEE_CENTS;
+    // Redemption is explicit and all-or-nothing: only when the poster asks AND
+    // has REDEEM_POINTS available do we cover the whole fee from credit. Points
+    // committed to other live (unsettled) redemptions are reserved, so the same
+    // 20 points can't be redeemed twice. Nothing is deducted here — the points
+    // are spent only on success (charge-on-success for credit too).
+    let redeeming = false;
+    if (o.redeem) {
+      const balance = await creditBalance(o.posterId, tx);
+      const [{ committed }] = await tx
+        .select({ committed: sql<number>`coalesce(sum(${helperAcceptances.feeCents}), 0)::int` })
+        .from(helperAcceptances)
+        .where(
+          and(
+            eq(helperAcceptances.posterId, o.posterId),
+            ne(helperAcceptances.status, "cancelled"),
+            isNull(helperAcceptances.outcome),
+            gt(helperAcceptances.creditAppliedCents, 0),
+          ),
+        );
+      redeeming = balance - committed >= FEE_CENTS;
+      if (!redeeming) throw conflict("insufficient_points");
+    }
+    // A redemption locks a full credit split (cash 0); otherwise it's all card.
+    const creditAppliedCents = redeeming ? FEE_CENTS : 0;
     const [a] = await tx
       .insert(helperAcceptances)
       .values({
@@ -199,17 +230,17 @@ export async function acceptHelper(o: { conversationId: string; posterId: string
         posterId: o.posterId,
         helperId: row.c.helperId,
         feeCents: FEE_CENTS,
-        creditAppliedCents: 0,
-        cashCents: FEE_CENTS,
+        creditAppliedCents,
+        cashCents: FEE_CENTS - creditAppliedCents,
       })
       .returning();
-    return { acceptance: a, resumed: false, coversWithCredit };
+    return { acceptance: a, resumed: false, redeeming };
   });
 
   const a = result.acceptance;
   if (result.resumed) return { checkoutUrl: a.checkoutUrl };
-  if (result.coversWithCredit) {
-    // Credit covers it: confirm with no card (the fee is settled from credit on success).
+  if (result.redeeming) {
+    // Points cover it: confirm with no card (the points are spent on success).
     await confirmAcceptance(a.id, null, o.log);
     return { checkoutUrl: null };
   }
@@ -293,8 +324,8 @@ export async function confirmAcceptance(
   const [conv] = await db.select({ declined: conversations.rewardDeclined }).from(conversations).where(eq(conversations.id, confirmed.conversationId)).limit(1);
   const trip = `${n.travelerLabel.toLowerCase()} on ${n.origin} → ${n.destination} (${n.flightNumbers.join(", ")}, ${n.travelDate})`;
   const charge = card
-    ? `Your card is saved — you'll be charged ${dollars(confirmed.feeCents)} only if you confirm they helped (less any TransitVault credit).`
-    : `Your TransitVault credit will cover the ${dollars(confirmed.feeCents)} fee when you confirm they helped.`;
+    ? `Your card is saved — you'll be charged ${dollars(confirmed.feeCents)} only if you confirm they helped.`
+    : `You redeemed ${REDEEM_POINTS} TransitVault points, so this trip is free — nothing will be charged.`;
   mailSoft(
     [
       simpleMail(
@@ -309,8 +340,8 @@ export async function confirmAcceptance(
         `${firstName(poster.name)} accepted your help on ${n.origin} → ${n.destination}`,
         `${firstName(poster.name)} accepted you as the helper for ${trip}. ${
           conv?.declined
-            ? "You chose to help for free, so no credit will be issued."
-            : `Once the trip is done you'll get ${dollars(REWARD_CENTS)} TransitVault credit as a thank-you.`
+            ? "You chose to help for free, so no points will be issued."
+            : `Once the trip is done you'll get ${POINTS_PER_HELP} TransitVault points as a thank-you (${REDEEM_POINTS} points = a free trip for your own family).`
         } You're a fellow traveller lending a hand, not a hired escort.`,
         `/messages/${confirmed.conversationId}`,
       ),
@@ -389,22 +420,17 @@ export async function resolveOutcome(id: string, outcome: Outcome, source: "post
       .where(and(eq(helperAcceptances.id, id), eq(helperAcceptances.status, "confirmed"), isNull(helperAcceptances.outcome)))
       .returning();
     if (!cur) return null;
-    let a = cur;
+    const a = cur;
     let credited = 0;
     if (outcome === "helped") {
-      // Success: settle the fee. Credit (current balance) is applied first, the
-      // rest is the card charge, attempted off-session after this commits.
-      await tx.execute(sql`select id from users where id = ${cur.posterId} for update`);
-      const { creditAppliedCents, cashCents } = splitFee(await creditBalance(cur.posterId, tx));
-      if (creditAppliedCents) {
-        await insertCredit(tx, { userId: cur.posterId, amountCents: -creditAppliedCents, reason: "fee_applied", needId: cur.needId, acceptanceId: cur.id });
+      // Success: settle the split locked at accept. A redemption spends the
+      // reserved points now (nothing was deducted before); otherwise the saved
+      // card is charged for the cash part after this commits. Points are only
+      // ever spent on success, so a no-show/withdraw never touches them.
+      if (cur.creditAppliedCents > 0) {
+        await tx.execute(sql`select id from users where id = ${cur.posterId} for update`);
+        await insertCredit(tx, { userId: cur.posterId, amountCents: -cur.creditAppliedCents, reason: "fee_applied", needId: cur.needId, acceptanceId: cur.id });
       }
-      const [upd] = await tx
-        .update(helperAcceptances)
-        .set({ creditAppliedCents, cashCents, updatedAt: now })
-        .where(eq(helperAcceptances.id, cur.id))
-        .returning();
-      a = upd;
       const [c] = await tx.select({ declined: conversations.rewardDeclined }).from(conversations).where(eq(conversations.id, a.conversationId)).limit(1);
       if (!c?.declined) {
         await insertCredit(tx, { userId: a.helperId, amountCents: REWARD_CENTS, reason: "helper_reward", needId: a.needId, acceptanceId: a.id });
@@ -428,9 +454,9 @@ export async function resolveOutcome(id: string, outcome: Outcome, source: "post
       [
         simpleMail(
           helper.email,
-          credited ? `You earned ${dollars(credited)} TransitVault credit` : `Thank you for helping on ${trip}`,
+          credited ? `You earned ${toPoints(credited)} TransitVault points` : `Thank you for helping on ${trip}`,
           credited
-            ? `${firstName(poster.name)}'s family confirmed you helped on ${trip}. ${dollars(credited)} TransitVault credit is now in your account. It comes off your own ${dollars(FEE_CENTS)} fee the next time you accept a helper.`
+            ? `${firstName(poster.name)}'s family confirmed you helped on ${trip}. ${toPoints(credited)} TransitVault points are now in your account — reach ${REDEEM_POINTS} points and your own family's next trip is free.`
             : `${firstName(poster.name)}'s family confirmed you helped on ${trip}. You chose to help for free. Thank you!`,
           `/profile`,
         ),
@@ -489,7 +515,7 @@ async function collectFee(a: Acceptance, posterEmail: string, n: typeof needs.$i
             simpleMail(
               posterEmail,
               `You were charged ${dollars(a.cashCents)} for your TransitVault helper`,
-              `Thanks for confirming your helper on ${n.origin} → ${n.destination} (${n.travelDate}). We charged ${dollars(a.cashCents)} to your saved card${a.creditAppliedCents ? ` (${dollars(a.creditAppliedCents)} came off your TransitVault credit)` : ""}.`,
+              `Thanks for confirming your helper on ${n.origin} → ${n.destination} (${n.travelDate}). We charged ${dollars(a.cashCents)} to your saved card.`,
               `/messages/${a.conversationId}`,
             ),
           ],
@@ -656,7 +682,7 @@ async function sendFeedbackAsk(a: Acceptance, log: FastifyBaseLogger): Promise<b
       choiceMail(
         poster.email,
         `Did ${who} help ${n.travelerLabel.toLowerCase()}? (${n.origin} → ${n.destination})`,
-        `${n.travelerLabel}'s flight ${n.flightNumbers.join(", ")} should have landed. Did ${who} help as agreed? If they didn't show, the fee comes back as TransitVault credit. If we don't hear from you within 48 hours, we'll assume all went well.`,
+        `${n.travelerLabel}'s flight ${n.flightNumbers.join(", ")} should have landed. Did ${who} help as agreed? If they didn't show, you won't be charged. If we don't hear from you within 48 hours, we'll assume all went well.`,
         [
           { label: `Yes, ${who} helped`, url: url("yes") },
           { label: `No, ${who} didn't show`, url: url("no") },

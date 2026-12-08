@@ -65,7 +65,7 @@ function Form() {
         </Button>
       </div>
       <p className="text-xs text-fg-muted">
-        &ldquo;Yes&rdquo; charges your saved card the fee (less any credit). &ldquo;No&rdquo; charges you nothing and {who} gets no credit.
+        &ldquo;Yes&rdquo; settles the fee — your saved card is charged, or your redeemed points are spent. &ldquo;No&rdquo; charges you nothing, spends no points, and {who} gets no points.
       </p>
       <ErrorText>{act.error}</ErrorText>
     </div>

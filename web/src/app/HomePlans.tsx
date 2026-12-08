@@ -59,7 +59,7 @@ export function HomePlans() {
                 </li>
                 <li className="flex gap-2.5">
                   <Gift className="mt-0.5 size-4 shrink-0 text-amber-500" />
-                  The helper gets {money(config.rewardCents)} TransitVault credit as a thank-you (or helps for free).
+                  The helper earns {config.pointsPerHelp} TransitVault points as a thank-you — {config.redeemPoints} points make one of their own trips free (or they help for free).
                 </li>
                 <li className="flex gap-2.5">
                   <Check className="mt-0.5 size-4 shrink-0 text-emerald-600" />
