@@ -245,8 +245,11 @@ export const sayThanks = (id: string, note?: string) =>
 export const getAdminStats = () => call<AdminStats>("/admin/stats");
 export const getPaymentsConfig = () => call<PaymentsConfig>("/payments/config", { auth: false });
 export const getCredits = () => call<Credits>("/me/credits");
-export const acceptHelper = (conversationId: string) =>
-  call<{ checkoutUrl: string | null; conversation: Conversation }>(`/conversations/${enc(conversationId)}/accept`, { method: "POST" });
+export const acceptHelper = (conversationId: string, redeem = false) =>
+  call<{ checkoutUrl: string | null; conversation: Conversation }>(`/conversations/${enc(conversationId)}/accept`, {
+    method: "POST",
+    body: redeem ? { redeem: true } : {},
+  });
 export const withdrawOffer = (conversationId: string, reason?: string) =>
   call<Conversation>(`/conversations/${enc(conversationId)}/withdraw`, { method: "POST", body: reason ? { reason } : {} });
 export const payFee = (conversationId: string) =>

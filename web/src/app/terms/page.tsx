@@ -3,7 +3,7 @@ import { A, EFFECTIVE_DATE, LegalPage, Mail, Section, UL } from "@/components/Le
 
 export const metadata: Metadata = {
   title: "Terms of Use",
-  description: "The agreement between you and 3PandaLabs LLC for using TransitVault: what it is and isn't, paid help, credit, and liability.",
+  description: "The agreement between you and 3PandaLabs LLC for using TransitVault: what it is and isn't, paid help, points, and liability.",
   alternates: { canonical: "/terms" },
 };
 
@@ -13,7 +13,7 @@ const TOC = [
   { id: "what", title: "What TransitVault is, and isn't" },
   { id: "responsibilities", title: "Your responsibilities" },
   { id: "paid", title: "Paid help" },
-  { id: "credit", title: "TransitVault credit" },
+  { id: "credit", title: "TransitVault points" },
   { id: "safety", title: "Reports, blocks and removal" },
   { id: "content", title: "Your content" },
   { id: "deletion", title: "Ending your account" },
@@ -106,8 +106,9 @@ export default function TermsPage() {
         <p>
           Posting, browsing, reaching out and messaging are free. When paid help is switched on, a family that accepts a
           helper for a trip agrees to a <strong>fee of US$10 per trip</strong>. <strong>Nothing is charged when they accept</strong>:
-          the family saves a card through Stripe, and the fee is charged <strong>only if, after the trip, they confirm the
-          helper showed up</strong> (by card, after any TransitVault credit is applied; if credit covers it, no card is charged).
+          the family either redeems <strong>20 TransitVault points</strong> to make the trip free, or saves a card through
+          Stripe, and the fee is settled <strong>only if, after the trip, they confirm the helper showed up</strong> (the saved
+          card is charged, or the redeemed points are spent; a no-show spends neither).
         </p>
         <UL>
           <li>
@@ -116,8 +117,9 @@ export default function TermsPage() {
           </li>
           <li>
             After the trip, if the family confirms the helper helped (or doesn&apos;t answer within 48 hours of our
-            &ldquo;did they help?&rdquo; email), the saved card is charged the fee and the helper receives{" "}
-            <strong>US$5 TransitVault credit</strong> as a thank-you, unless they chose to help for free.
+            &ldquo;did they help?&rdquo; email), the fee is settled (the saved card is charged, or 20 redeemed points are
+            spent) and the helper receives <strong>5 TransitVault points</strong> as a thank-you, unless they chose to help
+            for free. Twenty points make one of the helper&apos;s own trips free.
           </li>
           <li>
             If the family tells us the helper <strong>didn&apos;t show</strong>, or the helper withdraws before the trip,{" "}
@@ -131,18 +133,18 @@ export default function TermsPage() {
         </UL>
       </Section>
 
-      <Section id="credit" title="6. TransitVault credit">
+      <Section id="credit" title="6. TransitVault points">
         <UL>
           <li>
-            Credit has <strong>no cash value</strong>, can&apos;t be withdrawn, sold or exchanged, and is{" "}
+            Points have <strong>no cash value</strong>, can&apos;t be withdrawn, sold or exchanged, and are{" "}
             <strong>non-transferable</strong>.
           </li>
-          <li>It can only be used toward your own TransitVault fees.</li>
+          <li>They can only be redeemed, 20 at a time, to make one of your own TransitVault trips free.</li>
           <li>
-            Credit is <strong>forfeited when you delete your account</strong>, and we may end it if TransitVault shuts down.
+            Points are <strong>forfeited when you delete your account</strong>, and we may end them if TransitVault shuts down.
           </li>
           <li>
-            We may reverse or adjust credit that was obtained by mistake, fraud or abuse (for example, fake trips or helpers
+            We may reverse or adjust points that were obtained by mistake, fraud or abuse (for example, fake trips or helpers
             working together to earn rewards).
           </li>
         </UL>
@@ -153,7 +155,7 @@ export default function TermsPage() {
           You can report a post or a member, and block anyone. A post reported by several different people is hidden
           automatically while we look at it. We may remove content, hide posts, limit features, or suspend or close
           accounts that break these terms or put people at risk, with or without notice. If we close your account for a
-          serious breach, any credit is forfeited.
+          serious breach, any points are forfeited.
         </p>
       </Section>
 

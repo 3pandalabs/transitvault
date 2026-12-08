@@ -298,6 +298,7 @@ async function webhookPaymentPaid(sessionId: string) {
 const credits = (u: User) => call<{ balanceCents: number; entries: { amountCents: number; reason: string }[] }>("GET", "/me/credits", u.token);
 const sessionIdOf = (url: string | null) => (url ?? "").split("/").pop()!;
 const usd = (c: number) => `$${(c / 100).toFixed(2)}`;
+const pts = (c: number) => Math.round(c / 50); // 1 TransitVault point = 50¢
 
 // ---- simulated time: legs whose REAL first departure is a given instant ----------------
 // DEL (UTC+5:30) → FRA (UTC+1 in Nov–Mar, +2 in summer) → ORD (UTC−6 / −5). The
@@ -395,36 +396,44 @@ async function paidTrip(o: { poster: User; helper: User; label: string; declineR
 }
 
 async function scenario1(u1: User, u2: User, u6: User) {
-  begin("1", "Paid help: accept (save card), lands, Yes → card charged $10, helper gets $5 credit, and spends it");
+  begin("1", "Paid help: accept (save card), lands, Yes → card charged $10, helper gets 5 points; then redeeming 20 points for a free trip");
   const { acceptance } = await paidTrip({ poster: u1, helper: u2, label: "My mother", declineReward: false });
   const b2 = await credits(u2);
   const b1 = await credits(u1);
-  check("user2 (helper) credit = 500 cents", b2.balanceCents === 500, `${b2.balanceCents}`);
-  check("user2 ledger: one helper_reward +500", b2.entries.length === 1 && b2.entries[0].reason === "helper_reward" && b2.entries[0].amountCents === 500);
+  check("user2 (helper) credit = 250 cents (5 points)", b2.balanceCents === 250, `${b2.balanceCents}`);
+  check("user2 ledger: one helper_reward +250", b2.entries.length === 1 && b2.entries[0].reason === "helper_reward" && b2.entries[0].amountCents === 250);
   check("user1 charged $10 on success, credit stays 0", acceptance.cashCents === 1000 && acceptance.chargedAt !== null && b1.balanceCents === 0, `cash ${usd(acceptance.cashCents)}, credit ${b1.balanceCents}`);
-  check("acceptance shows rewardCreditedCents 500", acceptance.rewardCreditedCents === 500);
+  check("acceptance shows rewardCreditedCents 250", acceptance.rewardCreditedCents === 250);
   const rewardMail = mails.find((m) => m.scenario === "1" && m.to === u2.email && m.subject.includes("earned"));
-  check('helper got "You earned $5 TransitVault credit"', Boolean(rewardMail), rewardMail?.subject ?? "none");
-  fact(`user1's card charged ${usd(acceptance.cashCents)} on success; user2 credit after Yes: ${usd(b2.balanceCents)}`);
+  check('helper got "You earned 5 TransitVault points"', Boolean(rewardMail), rewardMail?.subject ?? "none");
+  fact(`user1's card charged ${usd(acceptance.cashCents)} on success; user2 now has ${pts(b2.balanceCents)} points`);
 
-  // user2 now has $5 credit. As a POSTER it's applied when the card is charged on success (not at accept).
-  step = "user2 posts their own need; user6 reaches out; user2 accepts (saves a card)";
+  // user2 has only 5 points — not enough to redeem (needs 20). Redeeming is refused.
+  step = "user2 posts their own need; user6 reaches out; user2 tries to redeem with only 5 points";
   const need2 = await postNeed(u2, "My father", Date.now() + 9 * DAY);
   const conv2 = await call("POST", `/needs/${need2.id}/reach-out`, u6.token, { message: "Same flights, I can help." });
-  const acc2 = await call("POST", `/conversations/${conv2.id}/accept`, u2.token);
-  const accId2 = acc2.conversation.acceptance?.id as string;
-  const s2 = sessions.get(sessionIdOf(acc2.checkoutUrl));
-  check("user2's accept = card setup, nothing charged, credit untouched", s2?.mode === "setup" && acc2.conversation.acceptance?.status === "pending_payment", `mode ${s2?.mode}`);
-  check("user2 credit still $5 while the card setup is open", (await credits(u2)).balanceCents === 500, `${(await credits(u2)).balanceCents}`);
-  step = "card-setup webhook confirms user2's helper";
-  const wh = await webhookSetupDone(s2!.id);
-  await settle();
-  const c = await call("GET", `/conversations/${conv2.id}`, u2.token);
-  check("user2's acceptance confirmed, not charged yet", wh.result === "confirmed" && c.acceptance?.status === "confirmed" && c.acceptance?.chargedAt === null, wh.result);
-  const conf = mails.find((m) => m.scenario === "1" && m.to === u2.email && m.subject.includes("is confirmed as the helper"));
-  check('confirmation says the card is saved, charged only on success', Boolean(conf?.text.includes("Your card is saved")));
+  const tooFew = await call("POST", `/conversations/${conv2.id}/accept`, u2.token, { redeem: true }, [409]);
+  check("redeem with 5 points → 409 insufficient_points", tooFew.error === "insufficient_points", JSON.stringify(tooFew));
 
-  step = "user2's trip lands; user2 answers Yes → $5 credit applied + $5 card charge";
+  // Give user2 enough to redeem (seed +15 points → 20 total), then redeem for a free trip.
+  step = "user2 reaches 20 points and redeems them for a free trip";
+  await db!.query("insert into credit_entries (user_id, amount_cents, reason) values ($1, 750, 'helper_reward')", [u2.id]);
+  check("user2 now has 20 points", (await credits(u2)).balanceCents === 1000, `${(await credits(u2)).balanceCents}`);
+  const acc2 = await call("POST", `/conversations/${conv2.id}/accept`, u2.token, { redeem: true });
+  const accId2 = acc2.conversation.acceptance?.id as string;
+  check(
+    "redeem → no checkout URL, confirmed at once, locked as a redemption (credit $10, cash $0)",
+    acc2.checkoutUrl === null &&
+      acc2.conversation.acceptance?.status === "confirmed" &&
+      acc2.conversation.acceptance?.creditAppliedCents === 1000 &&
+      acc2.conversation.acceptance?.cashCents === 0,
+    `url ${acc2.checkoutUrl} status ${acc2.conversation.acceptance?.status}`,
+  );
+  check("user2 still has 20 points while the trip is unresolved (points spent only on success)", (await credits(u2)).balanceCents === 1000, `${(await credits(u2)).balanceCents}`);
+  const conf = mails.find((m) => m.scenario === "1" && m.to === u2.email && m.subject.includes("is confirmed as the helper"));
+  check("confirmation says the trip is free from redeemed points", Boolean(conf?.text.includes("redeemed")));
+
+  step = "user2's trip lands; user2 answers Yes → 20 points spent, no card charged";
   await moveTrip(need2.id, Date.now() - 24 * HOUR);
   await db!.query("update helper_acceptances set lands_at = now() - interval '5 hours', feedback_due_at = now() - interval '1 minute' where conversation_id = $1", [conv2.id]);
   const before = mails.length;
@@ -436,10 +445,12 @@ async function scenario1(u1: User, u2: User, u6: User) {
   await settle();
   const c3 = await call("GET", `/conversations/${conv2.id}`, u2.token);
   const chg = charges.filter((x) => x.acceptanceId === accId2);
-  check("on success: $5 credit applied + $5 charged to card", c3.acceptance?.creditAppliedCents === 500 && c3.acceptance?.cashCents === 500 && chg.length === 1 && chg[0].amount === 500, `credit ${c3.acceptance?.creditAppliedCents} cash ${c3.acceptance?.cashCents} charged ${chg.map((x) => usd(x.amount)).join(",")}`);
+  check("on success: 20 points spent, nothing charged to a card", c3.acceptance?.creditAppliedCents === 1000 && c3.acceptance?.cashCents === 0 && chg.length === 0, `credit ${c3.acceptance?.creditAppliedCents} cash ${c3.acceptance?.cashCents} charges ${chg.length}`);
   const after = await credits(u2);
-  check("user2 final credit = 0 (spent the $5 on their own fee)", after.balanceCents === 0, `${after.balanceCents}`);
-  fact(`user2's own trip: ${usd(500)} credit applied + ${usd(chg[0]?.amount ?? 0)} card on success; balance ${usd(after.balanceCents)}`);
+  check("user2 final balance = 0 (spent the 20 redeemed points)", after.balanceCents === 0, `${after.balanceCents}`);
+  const b6 = await credits(u6);
+  check("user6 (helper on the free trip) earned 5 points", b6.balanceCents === 250, `${b6.balanceCents}`);
+  fact(`user2 redeemed 20 points for a free trip (no card charged); final balance ${pts(after.balanceCents)} points; user6 earned ${pts(b6.balanceCents)} points`);
 }
 
 async function scenario2(u3: User, u4: User) {
@@ -533,10 +544,10 @@ const isPlaceholder = (to: string) => to.toLowerCase().endsWith("@transitvault.i
 async function scenario4(u7: User, u8: User) {
   begin("4", "Account deletion: open need + flight post + credit + conversations, then re-signup");
 
-  // user7 earns $5 credit by helping user8 (a resolved acceptance does NOT block deletion).
+  // user7 earns 5 points by helping user8 (a resolved acceptance does NOT block deletion).
   const trip = await paidTrip({ poster: u8, helper: u7, label: "My father", declineReward: false });
   const c0 = await credits(u7);
-  check("setup: user7 has $5 credit from helping", c0.balanceCents === 500, `${c0.balanceCents}`);
+  check("setup: user7 has 5 points (250 cents) from helping", c0.balanceCents === 250, `${c0.balanceCents}`);
 
   step = `${u7.name} posts a need and an "I'm flying" post`;
   const need = await postNeed(u7, "My mother", Date.now() + 7 * DAY);
@@ -550,7 +561,7 @@ async function scenario4(u7: User, u8: User) {
 
   step = `${u7.name} opens Delete account`;
   const pre = await call("GET", "/me/deletion", u7.token);
-  check("preflight: canDelete, no blockers, $5 credit to forfeit", pre.canDelete === true && pre.blockers.length === 0 && pre.creditCents === 500, JSON.stringify(pre));
+  check("preflight: canDelete, no blockers, 250 cents (5 points) to forfeit", pre.canDelete === true && pre.blockers.length === 0 && pre.creditCents === 250, JSON.stringify(pre));
   const wrong = await req("POST", "/me/delete", u7.token, { password: "not-the-password" });
   check("wrong password → 403 wrong_password", wrong.status === 403 && wrong.body?.error === "wrong_password", `${wrong.status} ${wrong.body?.error}`);
 
@@ -587,8 +598,8 @@ async function scenario4(u7: User, u8: User) {
   const led = (await db!.query("select reason, amount_cents from credit_entries where user_id = $1 order by created_at", [u7.id])).rows;
   const sum = led.reduce((t: number, e: any) => t + e.amount_cents, 0);
   check(
-    "credit zeroed by one account_deleted −500 entry (ledger kept)",
-    sum === 0 && led.some((e: any) => e.reason === "account_deleted" && e.amount_cents === -500),
+    "credit zeroed by one account_deleted −250 entry (ledger kept)",
+    sum === 0 && led.some((e: any) => e.reason === "account_deleted" && e.amount_cents === -250),
     led.map((e: any) => `${e.reason} ${e.amount_cents}`).join(", "),
   );
   const acc = (await db!.query("select count(*)::int as n from helper_acceptances where helper_id = $1", [u7.id])).rows[0];
@@ -632,7 +643,7 @@ async function scenario4(u7: User, u8: User) {
   const mine = await call<any[]>("GET", "/needs/mine", again.accessToken);
   const convs = await call<any[]>("GET", "/conversations", again.accessToken);
   check("the new account starts empty (no credit, posts or conversations)", fresh.balanceCents === 0 && mine.length === 0 && convs.length === 0);
-  fact(`user7 deleted with ${usd(500)} credit (forfeited), an open need, a flight post and 2 conversations; then signed up again as a fresh account`);
+  fact(`user7 deleted with 5 points (${usd(250)}, forfeited), an open need, a flight post and 2 conversations; then signed up again as a fresh account`);
 }
 
 async function scenario5(u9: User, u10: User) {
@@ -671,8 +682,8 @@ async function scenario5(u9: User, u10: User) {
   check("once resolved, the helper can delete → 204", h3.status === 204, String(h3.status));
   const led = (await db!.query("select reason, amount_cents from credit_entries where user_id = $1 order by created_at", [u10.id])).rows;
   check(
-    "helper's $5 reward was credited, then forfeited (balance 0)",
-    led.length === 2 && led[0].reason === "helper_reward" && led[1].reason === "account_deleted" && led[1].amount_cents === -500,
+    "helper's 5-point reward was credited, then forfeited (balance 0)",
+    led.length === 2 && led[0].reason === "helper_reward" && led[1].reason === "account_deleted" && led[1].amount_cents === -250,
     led.map((e: any) => `${e.reason} ${e.amount_cents}`).join(", "),
   );
   const c = await req("GET", `/conversations/${conv.id}`, u9.token);
@@ -808,7 +819,7 @@ async function scenario9(poster: User, helper: User) {
   const c1 = await call("GET", `/conversations/${conv.id}`, poster.token);
   check("declined charge → fee outstanding, not charged", c1.acceptance?.paymentOutstanding === true && c1.acceptance?.chargedAt === null, JSON.stringify(c1.acceptance?.paymentOutstanding));
   check("poster emailed to pay the fee", Boolean(mailsSince(from).find((m) => m.to === poster.email && m.subject.includes("Please pay your"))));
-  check("helper still got their $5 reward despite the failed charge", (await credits(helper)).balanceCents >= 500, `${(await credits(helper)).balanceCents}`);
+  check("helper still got their 5-point reward despite the failed charge", (await credits(helper)).balanceCents >= 250, `${(await credits(helper)).balanceCents}`);
 
   step = `${poster.name} pays via the fresh recovery link (pay-fee)`;
   const pay = await call("POST", `/conversations/${conv.id}/pay-fee`, poster.token);

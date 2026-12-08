@@ -33,11 +33,12 @@ describe("landing time", () => {
 });
 
 describe("fee split", () => {
-  it("applies credit first, card pays the rest", () => {
+  it("is all-or-nothing: credit covers the whole fee only at the redeem threshold", () => {
     expect(splitFee(0)).toEqual({ creditAppliedCents: 0, cashCents: FEE_CENTS });
-    expect(splitFee(500)).toEqual({ creditAppliedCents: 500, cashCents: 500 });
-    expect(splitFee(1500)).toEqual({ creditAppliedCents: 1000, cashCents: 0 });
-    expect(splitFee(-200)).toEqual({ creditAppliedCents: 0, cashCents: 1000 });
+    expect(splitFee(500)).toEqual({ creditAppliedCents: 0, cashCents: FEE_CENTS }); // below the fee → no partial offset
+    expect(splitFee(FEE_CENTS)).toEqual({ creditAppliedCents: FEE_CENTS, cashCents: 0 });
+    expect(splitFee(1500)).toEqual({ creditAppliedCents: FEE_CENTS, cashCents: 0 });
+    expect(splitFee(-200)).toEqual({ creditAppliedCents: 0, cashCents: FEE_CENTS });
   });
 });
 

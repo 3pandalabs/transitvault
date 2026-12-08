@@ -280,14 +280,19 @@ export async function conversationRoutes(fastify: FastifyInstance) {
 
   // ---- paid help (api/ROUTES.md "Paid help") ----
 
-  // The poster accepts this conversation's helper: $10 by card (minus credit).
-  app.post("/conversations/:id/accept", { config: perUser(20), schema: { params } }, async (req) => {
-    const r = await load(req.params.id, req.userId!);
-    if (r.n.userId !== req.userId) throw notFound();
-    if (otherPartyDeleted(r, req.userId!)) throw conflict("other_party_deleted");
-    const { checkoutUrl } = await acceptHelper({ conversationId: r.c.id, posterId: req.userId!, log: req.log });
-    return { checkoutUrl, conversation: await viewOne(await load(r.c.id, req.userId!), req.userId!) };
-  });
+  // The poster accepts this conversation's helper: $10 by card, or free when they
+  // redeem 20 TransitVault points (`redeem: true`).
+  app.post(
+    "/conversations/:id/accept",
+    { config: perUser(20), schema: { params, body: z.object({ redeem: z.boolean().optional() }).nullish() } },
+    async (req) => {
+      const r = await load(req.params.id, req.userId!);
+      if (r.n.userId !== req.userId) throw notFound();
+      if (otherPartyDeleted(r, req.userId!)) throw conflict("other_party_deleted");
+      const { checkoutUrl } = await acceptHelper({ conversationId: r.c.id, posterId: req.userId!, redeem: req.body?.redeem ?? false, log: req.log });
+      return { checkoutUrl, conversation: await viewOne(await load(r.c.id, req.userId!), req.userId!) };
+    },
+  );
 
   // The helper pulls out before the trip is resolved. Cancels any acceptance,
   // re-opens the need and emails the poster; nothing is charged/refunded.

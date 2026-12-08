@@ -4,7 +4,7 @@ import { ArrowLeft, Trash2 } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
 import { ErrorText, Field, LoadError, Loading, PageHeader, Panel, PanelTitle } from "@/components/common";
-import { money } from "@/components/PaidHelp";
+import { points, usePaymentsConfig } from "@/components/PaidHelp";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { ApiError, clearTokens, deleteAccount, errorMessage, getDeletionPreflight } from "@/lib/api";
@@ -41,6 +41,7 @@ export default function DeleteAccountPage() {
 
   const shown = blockers ?? pre.data?.blockers ?? [];
   const credit = pre.data?.creditCents ?? 0;
+  const creditPts = points(credit, usePaymentsConfig()?.centsPerPoint ?? 50);
 
   return (
     <div className="mx-auto max-w-lg space-y-5">
@@ -65,7 +66,7 @@ export default function DeleteAccountPage() {
                   <li>Your open trips and &ldquo;I&apos;m flying&rdquo; posts: they close and leave the boards.</li>
                   <li>Your sign-ins on every device, and your blocks.</li>
                   <li>
-                    Your TransitVault credit{credit ? <> (<strong>{money(credit)}</strong>)</> : null} is forfeited. It has no cash value
+                    Your TransitVault points{credit ? <> (<strong>{creditPts}</strong>)</> : null} are forfeited. They have no cash value
                     and can&apos;t be refunded.
                   </li>
                 </ul>
@@ -124,7 +125,7 @@ export default function DeleteAccountPage() {
               </Field>
               <label className="flex items-start gap-2 text-sm">
                 <input type="checkbox" className="mt-0.5 size-4" checked={confirm} onChange={(e) => setConfirm(e.target.checked)} />
-                <span>I understand this can&apos;t be undone{credit ? <>, and my {money(credit)} credit is forfeited</> : null}.</span>
+                <span>I understand this can&apos;t be undone{credit ? <>, and my {creditPts} points are forfeited</> : null}.</span>
               </label>
               <ErrorText>{act.error}</ErrorText>
               <Button type="submit" variant="destructive" disabled={act.busy || !confirm || !password || shown.length > 0}>
