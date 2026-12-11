@@ -73,8 +73,14 @@ export default function PrivacyPage() {
           </li>
           <li>
             <strong>Basic server logs:</strong> the page or API path requested, time, response code and IP address, kept
-            to run the service and stop abuse. We don&apos;t log query strings, and we don&apos;t use analytics or advertising
-            trackers.
+            to run the service and stop abuse. We don&apos;t log query strings, and we don&apos;t use third-party analytics
+            or advertising trackers.
+          </li>
+          <li>
+            <strong>Visit counts, in total only:</strong> we count visits to this site ourselves &mdash; the day, the
+            section of the site, the kind of place the visit came from (for example Facebook, WhatsApp, or a site that
+            links to us), the country and the type of device. We don&apos;t store your IP address, your browser details
+            or anything that identifies you, and we keep no record of any one visitor.
           </li>
         </UL>
         <p>
@@ -185,9 +191,11 @@ export default function PrivacyPage() {
 
       <Section id="storage" title="8. Cookies and local storage">
         <p>
-          TransitVault sets <strong>no cookies</strong> and uses no analytics or advertising trackers. When you sign in, the
-          app keeps two sign-in tokens in your browser&apos;s local storage so you stay signed in; signing out (or deleting
-          your account) removes them. Stripe&apos;s checkout page, if you use it, is run by Stripe and sets its own cookies.
+          TransitVault sets <strong>no cookies</strong> and uses no third-party analytics or advertising trackers. We keep
+          our own visit totals (described above), which set no cookies and store nothing that identifies you. When you sign
+          in, the app keeps two sign-in tokens in your browser&apos;s local storage so you stay signed in; signing out (or
+          deleting your account) removes them. Stripe&apos;s checkout page, if you use it, is run by Stripe and sets its own
+          cookies.
         </p>
       </Section>
 
