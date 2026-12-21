@@ -18,6 +18,7 @@ const TOC = [
   { id: "storage", title: "Cookies and local storage" },
   { id: "children", title: "Children" },
   { id: "security", title: "Security" },
+  { id: "india", title: "Users in India" },
   { id: "changes", title: "Changes" },
   { id: "contact", title: "Contact" },
 ];
@@ -48,7 +49,8 @@ export default function PrivacyPage() {
         <UL>
           <li>
             <strong>Your account:</strong> name, email address, phone number, and your password (stored only as a one-way
-            hash; we can&apos;t read it). Your match-alert setting.
+            hash; we can&apos;t read it). Your match-alert setting, and whether your account is in India (worked out from
+            your phone number&apos;s country code and the country you signed up from).
           </li>
           <li>
             <strong>Trips you post:</strong> the traveller&apos;s label (e.g. &ldquo;My mother&rdquo;), age if you give it,
@@ -215,14 +217,51 @@ export default function PrivacyPage() {
         </p>
       </Section>
 
-      <Section id="changes" title="11. Changes">
+      <Section id="india" title="11. Users in India">
+        <p>
+          This section applies to people in India, under the Digital Personal Data Protection Act, 2023 (the &ldquo;DPDP
+          Act&rdquo;). 3PandaLabs LLC is the Data Fiduciary for the information described in this policy.
+        </p>
+        <UL>
+          <li>
+            <strong>Consent.</strong> We handle your information on the basis of the consent you give when you create an
+            account and post, for the purposes in section 3. You can withdraw it at any time by deleting your account or
+            writing to us. Withdrawing doesn&apos;t affect what was done before, and we can&apos;t provide the service
+            without it.
+          </li>
+          <li>
+            <strong>Someone else&apos;s trip.</strong> When you post for a parent or relative, you confirm they agree to
+            you sharing their trip details.
+          </li>
+          <li>
+            <strong>Your rights.</strong> You can ask for a summary of the information we hold about you and who we shared
+            it with, have it corrected, completed, updated or erased, and nominate someone to use these rights if you die or
+            can&apos;t act yourself. Use Profile, or write to us.
+          </li>
+          <li>
+            <strong>Grievance Officer.</strong> Grievance Officer, 3PandaLabs LLC, <Mail />. We acknowledge complaints
+            within 24 hours and aim to resolve them within 15 days. If you&apos;re not satisfied, you can complain to the
+            Data Protection Board of India.
+          </li>
+          <li>
+            <strong>Where it&apos;s processed.</strong> Your information is stored in Germany and handled by the providers
+            in section 5, including in the United States. We transfer it outside India only as the DPDP Act allows.
+          </li>
+          <li>
+            <strong>No payments.</strong> Accounts in India are free. We never ask them for card, bank or UPI details, and
+            Stripe doesn&apos;t handle their information.
+          </li>
+        </UL>
+      </Section>
+
+      <Section id="changes" title="12. Changes">
         <p>
           If we change this policy we&apos;ll update the date at the top, and for significant changes we&apos;ll tell
           members by email or in the app before they take effect.
         </p>
       </Section>
 
-      <Section id="contact" title="12. Contact">
+      <Section id="contact" title="13. Contact">
         <p>
           3PandaLabs LLC, New Jersey, USA · <Mail /> · <A href="/contact">Contact form</A>
         </p>

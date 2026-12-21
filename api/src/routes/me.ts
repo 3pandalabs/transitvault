@@ -9,6 +9,7 @@ import { users } from "../db/schema.js";
 import { env } from "../env.js";
 import { blockersFor, deleteAccount } from "../lib/accountDeletion.js";
 import { forbidden, notFound } from "../lib/errors.js";
+import { isIndianPhone } from "../lib/market.js";
 import { creditBalance } from "../lib/payments.js";
 import { registerRateLimit } from "../plugins/rateLimit.js";
 import { phoneSchema } from "./auth.js";
@@ -19,7 +20,7 @@ import { phoneSchema } from "./auth.js";
 export const isAdminEmail = (email: string) => env.ADMIN_EMAILS.includes(email.trim().toLowerCase());
 
 export function userView(u: typeof users.$inferSelect) {
-  return { id: u.id, email: u.email, name: u.name, phone: u.phone, alertsEnabled: u.alertsEnabled, isAdmin: isAdminEmail(u.email), createdAt: u.createdAt };
+  return { id: u.id, email: u.email, name: u.name, phone: u.phone, market: u.market, alertsEnabled: u.alertsEnabled, isAdmin: isAdminEmail(u.email), createdAt: u.createdAt };
 }
 
 export { firstName } from "../lib/deletion.js";
@@ -43,7 +44,9 @@ export async function meRoutes(fastify: FastifyInstance) {
       },
     },
     async (req) => {
-      const [u] = await db.update(users).set(req.body).where(eq(users.id, req.userId!)).returning();
+      // Moving to an Indian number makes the account free only; nothing moves it back.
+      const toIndia = req.body.phone !== undefined && isIndianPhone(req.body.phone);
+      const [u] = await db.update(users).set({ ...req.body, ...(toIndia ? { market: "IN" } : {}) }).where(eq(users.id, req.userId!)).returning();
       if (!u) throw notFound();
       return { user: userView(u) };
     },

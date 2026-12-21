@@ -41,7 +41,9 @@ export default function DeleteAccountPage() {
 
   const shown = blockers ?? pre.data?.blockers ?? [];
   const credit = pre.data?.creditCents ?? 0;
-  const creditPts = points(credit, usePaymentsConfig()?.centsPerPoint ?? 50);
+  const config = usePaymentsConfig();
+  const creditPts = points(credit, config?.centsPerPoint ?? 50);
+  const showPoints = Boolean(config?.enabled || credit);
 
   return (
     <div className="mx-auto max-w-lg space-y-5">
@@ -65,10 +67,10 @@ export default function DeleteAccountPage() {
                   <li>Your name, email, phone number and password.</li>
                   <li>Your open trips and &ldquo;I&apos;m flying&rdquo; posts: they close and leave the boards.</li>
                   <li>Your sign-ins on every device, and your blocks.</li>
-                  <li>
+                  {showPoints ? <li>
                     Your TransitVault points{credit ? <> (<strong>{creditPts}</strong>)</> : null} are forfeited. They have no cash value
                     and can&apos;t be refunded.
-                  </li>
+                  </li> : null}
                 </ul>
               </div>
               <div>
@@ -96,7 +98,7 @@ export default function DeleteAccountPage() {
 
           {shown.length ? (
             <Panel className="border-amber-200 bg-amber-50">
-              <PanelTitle>Not yet: a paid-help trip is in progress</PanelTitle>
+              <PanelTitle>Not yet: a trip with a confirmed helper is in progress</PanelTitle>
               <ul className="space-y-1 text-sm text-amber-900">
                 {shown.map((b) => (
                   <li key={b.conversationId}>

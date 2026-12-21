@@ -162,8 +162,8 @@ function items(c: PaymentsConfig | undefined): Item[] {
       a: (
         <p>
           Profile → <L href="/profile/delete">Delete account</L>. Your posts leave the boards, your name, email and phone are
-          removed, and any credit is forfeited. Conversations stay for the other person, shown as from &ldquo;Deleted
-          user&rdquo;. If a paid-help trip you&apos;re part of is still in progress, it has to finish first.
+          removed{paid ? ", and any points are forfeited" : ""}. Conversations stay for the other person, shown as from &ldquo;Deleted
+          user&rdquo;. If a trip with a confirmed helper is still in progress, it has to finish first.
         </p>
       ),
     },

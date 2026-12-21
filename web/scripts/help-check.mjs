@@ -14,7 +14,7 @@ registerHooks({
   },
 });
 const { matchTopics } = await import("../src/lib/help/match.ts");
-const { TOPICS, STARTERS } = await import("../src/lib/help/topics.ts");
+const { TOPICS, STARTERS, helpTopics, helpStarters } = await import("../src/lib/help/topics.ts");
 
 const CASES = {
   "how does transitvault work": "start",
@@ -50,5 +50,11 @@ for (const [q, want] of Object.entries(CASES)) {
 assert.equal(new Set(TOPICS.map((t) => t.id)).size, TOPICS.length);
 for (const id of STARTERS) assert(TOPICS.some((t) => t.id === id), id);
 for (const t of TOPICS) assert.equal(matchTopics(t.q, TOPICS)[0]?.id, t.id, `its own question: ${t.q}`);
+// Payments off (Android app, India): no answer mentions money, and cost questions still get one.
+const free = helpTopics(false);
+for (const t of free) assert(!/\$|\bpaid\b|\bpoints?\b|\bcard\b|charged/i.test(`${t.q} ${t.a}`), `money in a free answer: ${t.id}`);
+for (const id of helpStarters(false)) assert(free.some((t) => t.id === id), id);
+for (const q of ["is transitvault free", "how does paid help work", "when am I charged"]) assert.equal(matchTopics(q, free)[0]?.id, "cost", q);
+assert.equal(helpTopics(true), TOPICS);
 assert.equal(bad, 0);
 console.log(`ok: ${Object.keys(CASES).length} questions, ${TOPICS.length} topics`);

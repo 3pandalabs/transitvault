@@ -10,7 +10,8 @@
 // It CREATES users, needs, a flight post and a conversation, so it refuses to
 // run against anything but localhost. Run it on a freshly migrated dev DB, so
 // the board shows only the demo posts. Dates are relative to today, so the
-// shots always show upcoming trips.
+// shots always show upcoming trips. Run the API with PAYMENTS_ENABLED unset:
+// the app takes no payments, so no shot may show a price.
 import { chromium } from "playwright";
 import { mkdirSync } from "node:fs";
 import { fileURLToPath } from "node:url";
@@ -128,7 +129,7 @@ await call(
   harsh.token,
 );
 // Rahul is flying Bengaluru -> Dubai -> San Francisco and offers help.
-await call("POST", "/flights", { legs: [leg("EK565", "BLR", "DXB", `${D2}T04:25`, `${D2}T07:10`), leg("EK225", "DXB", "SFO", `${D2}T09:05`, `${D2}T13:50`)], languages: ["Tamil", "Kannada", "English"], note: "Travelling home after Diwali. Happy to sit with someone at the Dubai transfer." }, rahul.token);
+await call("POST", "/flights", { legs: [leg("EK565", "BLR", "DXB", `${D2}T04:25`, `${D2}T07:10`), leg("EK225", "DXB", "SFO", `${D2}T09:05`, `${D2}T13:50`)], languages: ["Tamil", "Kannada", "English"], note: "Travelling home after a family visit. Happy to sit with someone at the Dubai transfer." }, rahul.token);
 
 // ---- browser ------------------------------------------------------------------
 const browser = await chromium.launch();
@@ -175,6 +176,8 @@ async function scrollTo(page, text, above = 70) {
 }
 async function shoot(page, file) {
   await page.evaluate(() => document.fonts.ready);
+  // The floating help button covers part of the page in a still picture.
+  await page.addStyleTag({ content: '[aria-label="Ask the TransitVault panda"]{display:none!important}' });
   await page.screenshot({ path: OUT + file }); // viewport only: 360x640 @3 = 1080x1920
   console.log("captured", file);
 }
@@ -250,13 +253,13 @@ await open(pp, `/messages/${conv.id}`);
 await scrollTo(pp, "seat 34C", 150);
 await shoot(pp, "06-conversation.png");
 
-// 7. Airport assistance / day-of checklist, as Priya on her own need
+// 7. Day-of checklist, as Priya on her own need (below the airport links, which quote other companies' prices)
 await open(pp, `/needs/${mummy.id}`);
 const summary = pp.locator("summary", { hasText: "Before the flight" }).first();
 const isOpen = await summary.evaluate((s) => s.parentElement?.hasAttribute("open"));
 if (!isOpen) await summary.click();
-await scrollTo(pp, "Before the flight", 12);
-await shoot(pp, "07-airport-assistance.png");
+await scrollTo(pp, "Exchange WhatsApp numbers", 24);
+await shoot(pp, "07-travel-day-checklist.png");
 
 // 8. Public share page, signed out (what a WhatsApp link opens)
 {

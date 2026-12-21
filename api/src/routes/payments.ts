@@ -4,7 +4,8 @@ import { z } from "zod";
 import { requireAuth } from "../auth/plugin.js";
 import { env } from "../env.js";
 import { conflict } from "../lib/errors.js";
-import { acceptanceForToken, creditSummary, feedbackView, handleStripeEvent, paymentsConfig, resolveOutcome } from "../lib/payments.js";
+import { freeOnly, marketFromCountry } from "../lib/market.js";
+import { acceptanceForToken, creditSummary, feedbackView, handleStripeEvent, paymentsConfig, resolveOutcome, userMarket } from "../lib/payments.js";
 import { verifySignature, type StripeEvent } from "../lib/stripe.js";
 import { registerRateLimit } from "../plugins/rateLimit.js";
 
@@ -15,7 +16,13 @@ export async function paymentRoutes(fastify: FastifyInstance) {
   await registerRateLimit(fastify);
   const app = fastify.withTypeProvider<ZodTypeProvider>();
 
-  app.get("/payments/config", async () => paymentsConfig());
+  // `enabled` is per caller: the account's market when signed in, else the visitor's country.
+  app.get("/payments/config", async (req, reply) => {
+    const market = req.userId ? await userMarket(req.userId) : marketFromCountry(req.headers["cf-ipcountry"]);
+    const c = paymentsConfig();
+    void reply.header("cache-control", "private, no-store");
+    return { ...c, enabled: c.enabled && !freeOnly(market) };
+  });
 
   app.get("/me/credits", { preHandler: requireAuth }, async (req) => creditSummary(req.userId!));
 

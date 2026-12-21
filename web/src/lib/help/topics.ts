@@ -10,6 +10,14 @@ const POSTFLIGHT = { label: "I'm flying", href: "/flights/new" };
 const MESSAGES = { label: "Messages", href: "/messages" };
 const SUPPORT = { label: "Help & support", href: "/support" };
 
+/** Answers that never mention money, for the Android app and India (api/ROUTES.md "Markets"). */
+const FREE_ANSWERS: Record<string, string> = {
+  cancel: "A family can close a trip any time. A helper who offered can withdraw before the trip, from the conversation.",
+  cost: "Yes. Posting a trip, browsing, reaching out and messaging are all free.",
+  delete: "Open your Profile and choose Delete account. It closes your posts and removes your details. If a trip with a confirmed helper is still in progress, it has to finish first.",
+};
+const PAID_ONLY = new Set(["paid", "points"]);
+
 export const TOPICS: HelpTopic[] = [
   {
     id: "start",
@@ -131,3 +139,15 @@ export const TOPICS: HelpTopic[] = [
 
 /** Offered before anything is typed. */
 export const STARTERS = ["start", "post", "help", "paid", "safety"];
+
+/** The topics to answer from: everything when paid help is on, the money-free set when it's off. */
+export function helpTopics(paid: boolean): HelpTopic[] {
+  if (paid) return TOPICS;
+  return TOPICS.filter((t) => !PAID_ONLY.has(t.id)).map((t) => {
+    // A question about paying still gets an answer: it's free.
+    if (t.id === "cost") return { ...t, a: FREE_ANSWERS.cost!, keys: [...t.keys, "paid help", "pay helper", "charge", "charged"] };
+    return FREE_ANSWERS[t.id] ? { ...t, a: FREE_ANSWERS[t.id]! } : t;
+  });
+}
+
+export const helpStarters = (paid: boolean): string[] => (paid ? STARTERS : STARTERS.map((id) => (id === "paid" ? "cost" : id)));

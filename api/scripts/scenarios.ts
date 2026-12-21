@@ -849,6 +849,68 @@ async function scenario10(admin: User, nonAdmin: User) {
   fact(`admin stats: ${s.helpsCompleted} helps, ${usd(s.cashCollectedCents)} collected, ${usd(s.creditsDistributedCents)} rewards, ${s.helperWithdrawals} withdrawals`);
 }
 
+async function scenario11(usUser: User) {
+  begin("11", "India is free only: no fee, no points, for Indian phones and Indian connections");
+  // Own client address per sign-up, so the per-IP sign-up limit stays out of the way.
+  const join = async (n: number, name: string, phone: string, country: string): Promise<User & { market: string }> => {
+    const email = `india${n}@scenarios.test`;
+    const res = await fetch(`${API}/auth/signup`, {
+      method: "POST",
+      headers: { "content-type": "application/json", "cf-connecting-ip": `10.11.0.${n}`, "cf-ipcountry": country },
+      body: JSON.stringify({ email, password: "scenarios-password", name, phone }),
+    });
+    const r = (await res.json()) as any;
+    return { id: r.user.id, email, name, token: r.accessToken, market: r.user.market };
+  };
+  const config = async (token: string | null, country?: string) =>
+    (await (await fetch(`${API}/payments/config`, { headers: { ...(token ? { authorization: `Bearer ${token}` } : {}), ...(country ? { "cf-ipcountry": country } : {}) } })).json()) as any;
+
+  const inPhone = await join(1, "Isha Verma", "+919876543210", "US");
+  const inCountry = await join(2, "Jai Menon", "+14155550123", "IN");
+  const mover = await join(3, "Kavya Iyer", "+14155550124", "US");
+  check("Indian phone → market IN", inPhone.market === "IN", inPhone.market);
+  check("Indian connection → market IN", inCountry.market === "IN", inCountry.market);
+  check("US phone and connection → market US", mover.market === "US", mover.market);
+  check("payments/config: off for an India account, even from the US", (await config(inPhone.token, "US")).enabled === false);
+  check("payments/config: on for a US account, even from India", (await config(usUser.token, "IN")).enabled === true);
+  check("payments/config: signed out, off in India and on in the US", (await config(null, "IN")).enabled === false && (await config(null, "US")).enabled === true);
+
+  step = "India poster: accept is refused, the free flow works";
+  const need = await postNeed(inPhone, "My mother", Date.now() + 7 * DAY);
+  const conv = await call("POST", `/needs/${need.id}/reach-out`, usUser.token, { message: "On the same flight." });
+  const sessionsBefore = sessions.size;
+  const refused = await req("POST", `/conversations/${conv.id}/accept`, inPhone.token, {});
+  check("accept → 409 payments_disabled, no Stripe session", refused.status === 409 && refused.body?.error === "payments_disabled" && sessions.size === sessionsBefore, `${refused.status} ${refused.body?.error}`);
+  const found = await call("PATCH", `/needs/${need.id}`, inPhone.token, { status: "found" });
+  check("the poster can still mark the need found, free", found.status === "found", found.status);
+
+  step = "India helper on a US family's trip: no points";
+  const usNeed = await postNeed(mover, "My father", Date.now() + 8 * DAY);
+  const c = await call("POST", `/needs/${usNeed.id}/reach-out`, inCountry.token, { message: "Happy to help.", declineReward: false });
+  check("an India helper always helps for free", c.rewardDeclined === true);
+  const flip = await call("PUT", `/conversations/${c.id}/reward`, inCountry.token, { declined: false });
+  check("and can't switch points on", flip.rewardDeclined === true);
+
+  step = "a US poster accepts, then moves to an Indian number: the fee is waived";
+  const acc = await call("POST", `/conversations/${c.id}/accept`, mover.token);
+  const accId = acc.conversation.acceptance?.id as string;
+  await webhookSetupDone(sessionIdOf(acc.checkoutUrl));
+  await settle();
+  const me = await call("PATCH", "/me", mover.token, { phone: "+919812345678" });
+  check("PATCH /me to an Indian number → market IN", me.user.market === "IN", me.user.market);
+  await db!.query("update helper_acceptances set feedback_due_at = now() - interval '1 minute' where id = $1", [accId]);
+  const from = mails.length;
+  await call("POST", `/conversations/${c.id}/outcome`, mover.token, { helped: true });
+  await settle();
+  const after = await call("GET", `/conversations/${c.id}`, mover.token);
+  check("confirming 'helped' charges nothing and leaves nothing to pay", charges.filter((x) => x.acceptanceId === accId).length === 0 && after.acceptance?.paymentOutstanding === false && after.acceptance?.cashCents === 0);
+  check("no charge or pay-your-fee email", !mailsSince(from).some((m) => /charged|pay your/i.test(m.subject)));
+  check("the India helper got no points", (await credits(inCountry)).balanceCents === 0);
+  const back = await call("PATCH", "/me", mover.token, { phone: "+14155550124" });
+  check("going back to a US number keeps the account free", back.user.market === "IN", back.user.market);
+  fact("India accounts: nothing charged, no points, free flow intact");
+}
+
 // ---- report --------------------------------------------------------------------------
 
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
@@ -945,6 +1007,8 @@ try {
   await scenario9(u3, u6);
   console.log("\nScenario 10");
   await scenario10(u1, u2);
+  console.log("\nScenario 11");
+  await scenario11(u2);
 } catch (err) {
   crashed = err;
   check("harness ran to completion", false, String(err));

@@ -8,6 +8,7 @@ import { conflict, forbidden, notFound, unavailable } from "./errors.js";
 import { CURRENCY, dollars, FEE_CENTS, POINTS_PER_HELP, REDEEM_POINTS, REWARD_CENTS, toPoints } from "./fees.js";
 import { FEEDBACK_WINDOW_MS, landingSchedule } from "./landing.js";
 import { assistMailBlock } from "./assist.js";
+import { freeOnly } from "./market.js";
 import { choiceMail, sendMail, simpleMail, type Mail } from "./mailer.js";
 import { firstName } from "./posts.js";
 import { isBlocked } from "./social.js";
@@ -59,6 +60,12 @@ export function paymentsConfig() {
 export function logPaymentsMode(log: FastifyBaseLogger) {
   if (env.PAYMENTS_ENABLED) log.info("paid help: ON");
   else if (env.PAYMENTS_FLAG_SET) log.warn("paid help: PAYMENTS_ENABLED is set but STRIPE_SECRET_KEY/STRIPE_WEBHOOK_SECRET are missing, so it stays OFF");
+}
+
+/** The account's market (users.market). */
+export async function userMarket(userId: string): Promise<string> {
+  const [u] = await db.select({ market: users.market }).from(users).where(eq(users.id, userId)).limit(1);
+  return u?.market ?? "US";
 }
 
 // ---- credit ----------------------------------------------------------------
@@ -165,13 +172,14 @@ async function cancelPending(q: DbOrTx, a: Acceptance): Promise<boolean> {
 export async function acceptHelper(o: { conversationId: string; posterId: string; redeem?: boolean; log: FastifyBaseLogger }): Promise<{ checkoutUrl: string | null }> {
   if (!env.PAYMENTS_ENABLED) throw conflict("payments_disabled");
   const [row] = await db
-    .select({ c: conversations, n: needs, email: users.email })
+    .select({ c: conversations, n: needs, email: users.email, market: users.market })
     .from(conversations)
     .innerJoin(needs, eq(needs.id, conversations.needId))
     .innerJoin(users, eq(users.id, needs.userId))
     .where(eq(conversations.id, o.conversationId))
     .limit(1);
   if (!row || row.n.userId !== o.posterId) throw notFound();
+  if (freeOnly(row.market)) throw conflict("payments_disabled"); // India is free only
   if (row.n.status === "closed") throw conflict("need_not_open");
   if (await isBlocked(row.n.userId, row.c.helperId)) throw forbidden("blocked");
 
@@ -499,6 +507,11 @@ async function markCharged(id: string, paymentIntentId: string | null): Promise<
  */
 async function collectFee(a: Acceptance, posterEmail: string, n: typeof needs.$inferSelect, log: FastifyBaseLogger): Promise<void> {
   if (a.cashCents <= 0 || a.chargedAt) return; // credit covered it, or already paid
+  if (freeOnly(await userMarket(a.posterId))) {
+    // Accepted before the account moved to a free-only market: waive the fee.
+    await db.update(helperAcceptances).set({ feeCents: a.creditAppliedCents, cashCents: 0, updatedAt: new Date() }).where(eq(helperAcceptances.id, a.id));
+    return;
+  }
   const cfg = stripeCfg();
   if (cfg && a.stripeCustomerId && a.stripePaymentMethodId) {
     try {
@@ -551,7 +564,7 @@ async function collectFee(a: Acceptance, posterEmail: string, n: typeof needs.$i
  * the webhook marks it charged. On demand, so the link is never expired.
  */
 export async function payFee(o: { conversationId: string; posterId: string; log: FastifyBaseLogger }): Promise<{ checkoutUrl: string | null }> {
-  if (!env.PAYMENTS_ENABLED) throw conflict("payments_disabled");
+  if (!env.PAYMENTS_ENABLED || freeOnly(await userMarket(o.posterId))) throw conflict("payments_disabled");
   const [a] = await db
     .select()
     .from(helperAcceptances)

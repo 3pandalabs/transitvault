@@ -4,7 +4,8 @@ import { Ban, BadgeCheck, CreditCard, Gift, HandHeart, Info, ThumbsDown, ThumbsU
 import { useEffect, useState } from "react";
 import { acceptHelper, answerOutcome, errorMessage, getConversation, getCredits, getPaymentsConfig, payFee, setRewardDeclined, withdrawOffer } from "@/lib/api";
 import { dateTime } from "@/lib/format";
-import { isInAndroidApp, useAction, useAsync } from "@/lib/hooks";
+import { isInAndroidApp, isIndiaDevice, useAction, useAsync } from "@/lib/hooks";
+import { useSignedIn } from "@/lib/session";
 import type { Conversation, Credits, PaymentsConfig } from "@/lib/types";
 import { ErrorText, LoadError, Loading, Panel, PanelTitle } from "./common";
 import { Button } from "./ui/button";
@@ -17,13 +18,22 @@ export const money = (cents: number) => `$${(cents / 100).toFixed(cents % 100 ? 
 export const points = (cents: number, centsPerPoint: number) => Math.round(cents / centsPerPoint);
 
 export function usePaymentsConfig(): PaymentsConfig | undefined {
-  const config = useAsync(getPaymentsConfig, "payments-config").data;
+  const signedIn = useSignedIn();
+  const config = useAsync(getPaymentsConfig, `payments-config:${signedIn}`).data;
   // Paid help is web-only. Inside the Android app, force payments off so the
   // whole Stripe flow (accept-and-pay, pricing card, credit, FAQ) stays hidden
   // and in-app purchases don't run through Google Play billing. Every paid
   // surface derives its visibility from `enabled`, so this is the single gate.
-  if (config && isInAndroidApp()) return { ...config, enabled: false };
+  // India is free only (api/ROUTES.md "Markets"): the API answers for the
+  // account or the visitor's country, and a signed-out device on India time
+  // counts as India too.
+  if (config && (isInAndroidApp() || (!signedIn && isIndiaDevice()))) return { ...config, enabled: false };
   return config;
+}
+
+/** Stands in for a pay button where payments are off (no link: Google Play rules). */
+function PayOnWebsite() {
+  return <p className="mt-2 text-sm text-fg-muted">Payments aren&apos;t available in the app. Sign in on our website from any browser.</p>;
 }
 
 /** The one-line "what this is and isn't" copy, shown wherever money is mentioned. */
@@ -80,6 +90,14 @@ function PosterPanel({ c, config, onChange, paid }: { c: Conversation; config: P
   }
 
   if (a.status === "pending_payment") {
+    if (!config.enabled) {
+      return (
+        <Panel>
+          <PanelTitle>Confirm {who} as your helper</PanelTitle>
+          <PayOnWebsite />
+        </Panel>
+      );
+    }
     return (
       <Panel>
         <PanelTitle>Confirm {who} as your helper</PanelTitle>
@@ -113,7 +131,9 @@ function PosterPanel({ c, config, onChange, paid }: { c: Conversation; config: P
         <p className="text-sm text-fg-muted">
           {a.cashCents
             ? `Your card is saved. You'll be charged ${money(a.feeCents)} only if you confirm ${who} helped — nothing now, and nothing if they don't show.`
-            : `This trip is free — you redeemed ${config.redeemPoints} points. They're spent only if you confirm ${who} helped, and kept if they don't show.`}
+            : a.creditAppliedCents === 0
+              ? "This trip is free: nothing will be charged."
+              : `This trip is free — you redeemed ${config.redeemPoints} points. They're spent only if you confirm ${who} helped, and kept if they don't show.`}
           {a.canAnswer ? "" : " After the flight lands we'll email you to ask whether they helped."}
         </p>
       ) : null}
@@ -123,12 +143,12 @@ function PosterPanel({ c, config, onChange, paid }: { c: Conversation; config: P
             <p className="text-sm text-fg">
               You confirmed {who} helped, but we couldn&apos;t charge your saved card for the {money(a.cashCents ?? a.feeCents)} fee.
             </p>
-            <PayFeeButton c={c} />
+            {config.enabled ? <PayFeeButton c={c} /> : <PayOnWebsite />}
           </div>
         ) : (
           <p className="mt-3 text-sm text-emerald-800">
             You confirmed {who} helped.{" "}
-            {a.cashCents ? `We charged ${money(a.cashCents)} to your card.` : `Your ${config.redeemPoints} points covered this trip — free.`}{" "}
+            {a.cashCents ? `We charged ${money(a.cashCents)} to your card.` : a.creditAppliedCents === 0 ? "Nothing was charged." : `Your ${config.redeemPoints} points covered this trip — free.`}{" "}
             Thank you!
           </p>
         )
@@ -242,7 +262,7 @@ function OutcomeQuestion({ c, onChange }: { c: Conversation; onChange: (c: Conve
       <p className="text-xs text-fg-muted">
         Confirming &ldquo;yes&rdquo;{" "}
         {c.acceptance?.cashCents === 0
-          ? "spends the 20 points you redeemed"
+          ? c.acceptance.creditAppliedCents === 0 ? "charges nothing" : "spends the 20 points you redeemed"
           : `charges your saved card the ${money(c.acceptance?.feeCents ?? 1000)} fee`}
         . No answer within 48 hours of our email counts as &ldquo;yes&rdquo;.
       </p>
@@ -296,6 +316,28 @@ function HelperPanel({ c, config, onChange }: { c: Conversation; config: Payment
   const locked = Boolean(a?.outcome || a?.rewardReleasedAt);
   const canWithdraw = !a?.outcome && !c.otherParty.deleted;
   const toggle = (declined: boolean) => void act.run(async () => onChange(await setRewardDeclined(c.id, declined)), errorMessage);
+
+  // Payments off (Android app, India): the helper's status and withdraw, no points talk.
+  if (!config.enabled) {
+    if (a?.status !== "confirmed") return null;
+    return (
+      <Panel>
+        <PanelTitle>
+          <span className="inline-flex items-center gap-2">
+            <BadgeCheck className="size-5 text-emerald-600" /> You&apos;re the helper for this trip
+          </span>
+        </PanelTitle>
+        <p className="text-sm text-fg-muted">
+          {a.outcome === "helped"
+            ? `${who}'s family confirmed you helped. Thank you!`
+            : a.outcome === "no_show"
+              ? `${who}'s family told us the meet-up didn't happen.`
+              : `${who} accepted you as the helper${a.landsAt ? ` (lands around ${dateTime(a.landsAt)})` : ""}.`}
+        </p>
+        {canWithdraw ? <WithdrawControl c={c} onChange={onChange} /> : null}
+      </Panel>
+    );
+  }
 
   return (
     <Panel>
@@ -358,8 +400,7 @@ const REASON: Record<Credits["entries"][number]["reason"], string> = {
 export function CreditPanel() {
   const config = usePaymentsConfig();
   const credits = useAsync(getCredits, "credits");
-  if (!config) return null;
-  if (!config.enabled && !credits.data?.entries.length) return null;
+  if (!config?.enabled) return null;
   const pts = points(credits.data?.balanceCents ?? 0, config.centsPerPoint);
   const toGo = Math.max(0, config.redeemPoints - pts);
   return (

@@ -7,7 +7,7 @@ import { Logo } from "@/components/Wordmark";
 
 /** The one public mailbox, same as BorrowVault and RentVault publish. Also the API's OPS_EMAIL default. */
 export const SUPPORT_EMAIL = "support@3pandalabs.com";
-export const EFFECTIVE_DATE = "12 November 2026";
+export const EFFECTIVE_DATE = "21 December 2026";
 
 export type TocEntry = { id: string; title: string };
 

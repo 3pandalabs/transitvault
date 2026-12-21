@@ -21,6 +21,7 @@ const TOC = [
   { id: "liability", title: "Limitation of liability" },
   { id: "indemnity", title: "Indemnity" },
   { id: "law", title: "Governing law" },
+  { id: "india", title: "Users in India" },
   { id: "changes", title: "Changes" },
   { id: "contact", title: "Contact" },
 ];
@@ -98,11 +99,22 @@ export default function TermsPage() {
             for anyone who needs it. It&apos;s usually free and should be booked at least 48 hours ahead. A helper is a
             friendly extra, not a replacement.
           </li>
+          <li>
+            <strong>Don&apos;t post or send content that</strong> is obscene, pornographic, or invades someone&apos;s
+            privacy (including their body); harms or exploits children; is hateful, or harasses someone because of gender,
+            religion, caste, race, ethnicity or disability; is false or misleading, or impersonates someone; infringes
+            copyright, trademarks or other rights; promotes money laundering, gambling, violence or terrorism; threatens
+            the security or unity of a country or public order; contains malware; or breaks any law.
+          </li>
           <li>Don&apos;t scrape the site, interfere with it, or try to access other people&apos;s accounts or data.</li>
         </UL>
       </Section>
 
       <Section id="paid" title="5. Paid help">
+        <p>
+          <strong>TransitVault is completely free for accounts in India.</strong> They pay no fee, and this section and
+          section 6 don&apos;t apply to them (see <a href="#india" className="font-medium text-accent hover:underline">section 14</a>).
+        </p>
         <p>
           Posting, browsing, reaching out and messaging are free. When paid help is switched on, a family that accepts a
           helper for a trip agrees to a <strong>fee of US$10 per trip</strong>. <strong>Nothing is charged when they accept</strong>:
@@ -219,14 +231,37 @@ export default function TermsPage() {
         </p>
       </Section>
 
-      <Section id="changes" title="14. Changes">
+      <Section id="india" title="14. Users in India">
+        <UL>
+          <li>
+            <strong>Free only.</strong> An account created with an Indian mobile number (+91) or from India has no paid
+            features. We never ask it for card, bank or UPI details. Its holder helps other families for free and
+            doesn&apos;t earn points.
+          </li>
+          <li>
+            <strong>Content rules.</strong> If you break the rules in section 4 we may remove the content and suspend or
+            close your account. We act on lawful orders from courts and government agencies.
+          </li>
+          <li>
+            <strong>Complaints.</strong> Use Report in the app, or write to our Grievance Officer at <Mail />. We
+            acknowledge complaints within 24 hours and aim to resolve them within 15 days. We act within 24 hours on
+            complaints about intimate images or impersonation.
+          </li>
+          <li>
+            Nothing in these terms takes away rights you have under Indian consumer or data-protection law. How we handle
+            your data is in <A href="/privacy#india">section 11 of the Privacy Policy</A>.
+          </li>
+        </UL>
+      </Section>
+
+      <Section id="changes" title="15. Changes">
         <p>
           We may update these terms. We&apos;ll change the date at the top and, for significant changes, tell members by
           email or in the app before they take effect. Using TransitVault after that means you accept the new terms.
         </p>
       </Section>
 
-      <Section id="contact" title="15. Contact">
+      <Section id="contact" title="16. Contact">
         <p>
           3PandaLabs LLC, New Jersey, USA · <Mail /> · <A href="/contact">Contact form</A>
         </p>
