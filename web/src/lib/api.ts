@@ -243,7 +243,8 @@ export const sayThanks = (id: string, note?: string) =>
 // ---- paid help ----
 
 export const getAdminStats = () => call<AdminStats>("/admin/stats");
-export const getPaymentsConfig = () => call<PaymentsConfig>("/payments/config", { auth: false });
+/** `enabled` depends on who asks (India is free only), so send the token when there is one. */
+export const getPaymentsConfig = () => call<PaymentsConfig>("/payments/config", { auth: getTokens().access !== null });
 export const getCredits = () => call<Credits>("/me/credits");
 export const acceptHelper = (conversationId: string, redeem = false) =>
   call<{ checkoutUrl: string | null; conversation: Conversation }>(`/conversations/${enc(conversationId)}/accept`, {

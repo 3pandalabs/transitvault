@@ -10,8 +10,8 @@ export const metadata: Metadata = {
 };
 
 const CARDS = [
-  { href: "/faq", icon: <HelpCircle />, title: "FAQ", body: "How posting, matching, helpers and credit work." },
-  { href: "/contact", icon: <MailIcon />, title: "Contact us", body: "Questions, payments and credit, safety reports, anything else." },
+  { href: "/faq", icon: <HelpCircle />, title: "FAQ", body: "How posting, matching, helpers and safety work." },
+  { href: "/contact", icon: <MailIcon />, title: "Contact us", body: "Questions, account help, safety reports, anything else." },
   { href: "/profile/delete", icon: <Trash2 />, title: "Delete your account", body: "Profile → Delete account. Signed in only." },
   { href: "/terms", icon: <ShieldCheck />, title: "Terms and Privacy", body: "What TransitVault is and isn't, and what we keep." },
 ];

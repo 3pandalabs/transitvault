@@ -9,7 +9,8 @@ import { conversations, messages, needs, users } from "../db/schema.js";
 import { conflict, forbidden, invalid, notFound } from "../lib/errors.js";
 import { FLIGHT, normalizeFlightNumber } from "../lib/legs.js";
 import { sendMail, simpleMail } from "../lib/mailer.js";
-import { acceptanceView, acceptHelper, liveAcceptances, payFee, resolveOutcome, rewardCredited, withdrawOffer } from "../lib/payments.js";
+import { acceptanceView, acceptHelper, liveAcceptances, payFee, resolveOutcome, rewardCredited, userMarket, withdrawOffer } from "../lib/payments.js";
+import { freeOnly } from "../lib/market.js";
 import { firstName, type Need } from "../lib/posts.js";
 import { isBlocked, thanksCounts } from "../lib/social.js";
 import { registerRateLimit } from "../plugins/rateLimit.js";
@@ -128,9 +129,11 @@ export async function openConversation(o: {
   /** Helper's "I'm helping for free" choice; undefined leaves it as is. */
   declineReward?: boolean;
 }) {
+  // Points only buy a free trip, and every trip is already free in India.
+  const declineReward = freeOnly(await userMarket(o.helperId)) ? true : o.declineReward;
   const [created] = await db
     .insert(conversations)
-    .values({ needId: o.need.id, helperId: o.helperId, helperFlightNumbers: o.helperFlightNumbers, rewardDeclined: o.declineReward ?? false })
+    .values({ needId: o.need.id, helperId: o.helperId, helperFlightNumbers: o.helperFlightNumbers, rewardDeclined: declineReward ?? false })
     .onConflictDoNothing({ target: [conversations.needId, conversations.helperId] })
     .returning({ id: conversations.id });
   const [conv] = created
@@ -141,7 +144,7 @@ export async function openConversation(o: {
         .where(and(eq(conversations.needId, o.need.id), eq(conversations.helperId, o.helperId)))
         .limit(1);
   await post(conv.id, o.senderId, o.message);
-  if (!created && o.declineReward !== undefined) await setRewardChoice(conv.id, o.declineReward);
+  if (!created && o.declineReward !== undefined) await setRewardChoice(conv.id, declineReward ?? false);
 
   if (created) {
     const recipientId = o.senderId === o.helperId ? o.need.userId : o.helperId;
@@ -319,7 +322,7 @@ export async function conversationRoutes(fastify: FastifyInstance) {
   app.put("/conversations/:id/reward", { schema: { params, body: z.object({ declined: z.boolean() }) } }, async (req) => {
     const r = await load(req.params.id, req.userId!);
     if (r.c.helperId !== req.userId) throw notFound();
-    await setRewardChoice(r.c.id, req.body.declined);
+    await setRewardChoice(r.c.id, req.body.declined || freeOnly(await userMarket(req.userId!)));
     return viewOne(await load(r.c.id, req.userId!), req.userId!);
   });
 

@@ -95,6 +95,16 @@ export function useQueryParam(name: string): string | null {
   );
 }
 
+/** True on a device set to India time. Used for signed-out visitors only: an account's own market always wins. */
+export function isIndiaDevice(): boolean {
+  if (typeof window === "undefined") return false;
+  try {
+    return /^Asia\/(Kolkata|Calcutta)$/.test(Intl.DateTimeFormat().resolvedOptions().timeZone);
+  } catch {
+    return false;
+  }
+}
+
 /**
  * True when the site is running inside our Android TWA (package
  * com.threepandalabs.transitvault), which always loads with an

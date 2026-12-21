@@ -1,8 +1,8 @@
 # Google Play listing: TransitVault
 
-Package `com.threepandalabs.transitvault` · Developer: 3PandaLabs LLC (organization account) · Category: **Travel & Local** · Free to install · No ads · No purchases through Google Play Billing. Posting and reaching out are free; optional **paid help** is a $10-per-trip fee, charged by card on Stripe Checkout when a poster accepts a helper (the helper gets $5 TransitVault credit). It pays for a real-world, in-person service, which Play's payments policy allows outside Play Billing. Answer the Play Console payments declaration to match.
+Package `com.threepandalabs.transitvault` · Developer: 3PandaLabs LLC (organization account) · Category: **Travel & Local** · Free · No ads · No in-app purchases · Countries: **United States and India**.
 
-> **Stripe mode check (2026-11-22):** `GET https://api.transitvault.3pandalabs.com/payments/config` returns `enabled: true`, and as of the last record the API runs on Stripe **TEST** keys. A real user who accepts a helper would land on a test checkout that rejects real cards. Switch to live keys (or set `PAYMENTS_ENABLED=false`) before the app goes to Production.
+**The app takes no payments.** Paid help ($10 per trip) exists only on the website, for accounts outside India. It is hidden in the Android app with no button or link to it (`isInAndroidApp`), and India accounts never see it anywhere (`api/ROUTES.md` "Markets"). Keep every listing text and screenshot free of prices, and never mention paying on the website.
 
 ## App name (30)
 TransitVault by 3PandaLabs
@@ -25,7 +25,42 @@ HOW IT WORKS
 • Say thank you afterwards with a note.
 
 FREE TO USE
-Posting a trip, browsing the board and reaching out are free. If a family wants to confirm a helper, there's an optional $10 per-trip fee, paid by card when they accept the helper. If the helper doesn't show, the fee comes back as TransitVault credit.
+Posting a trip, browsing the board, reaching out and messaging are free.
+
+SAFE BY DESIGN
+• Only signed-in members can see the board.
+• Report or block anyone. Posts reported by three people are hidden.
+• Delete your account any time from your profile.
+
+Helpers are fellow travellers lending a hand, not hired escorts. TransitVault doesn't operate any assistance service.
+
+Made by 3PandaLabs.
+
+## English (India) listing, en-IN
+
+Add under Store presence → Main store listing → Manage translations → English (India). App name, graphics and screenshots are the same as the default listing.
+
+**Short description (80)**
+
+Mum or Dad flying alone? Find someone on the same flight to keep them company.
+
+**Full description (4000)**
+
+Are your parents flying abroad to see you, maybe with a connection they've never done before?
+
+TransitVault is a simple board for families. Post the trip: who is travelling, the languages they speak, the help they'd like, and every flight with its times, direct or connecting. Someone on the same flight sees it and reaches out. You chat privately in the app and agree on how they'll help: a friendly face at the gate, help finding the connecting flight, or just company on board.
+
+HOW IT WORKS
+• Post a trip: flights, connections and layovers, languages, and the help needed.
+• Browse the board: filter by from, to, via, date, flight number and language, such as Hindi, Tamil, Telugu, Punjabi or Gujarati.
+• Flying soon? Post your own flights. TransitVault emails you when a parent is on the same flight, and tells families when a fellow traveller matches.
+• Private conversations: one chat per trip and helper. Phone numbers and emails are never shown; people share what they want, when they want.
+• Share the trip on WhatsApp with a public preview that hides personal details.
+• Travel-day checklist, plus links to official airport meet-and-assist services.
+• Say thank you afterwards with a note.
+
+FREE IN INDIA
+Everything in TransitVault is free for accounts in India.
 
 SAFE BY DESIGN
 • Only signed-in members can see the board.
@@ -50,12 +85,12 @@ Made by 3PandaLabs.
 
 ## App content answers
 - **Ads:** No.
-- **App access:** Everything past the home page needs sign-in. No reviewer account exists yet: create one on the live site (name, email, mobile number, password) and paste its email + password into "App access" → "All or some functionality is restricted". Sign-up is email + password only (no Google/phone sign-in).
+- **App access:** Everything past the home page needs sign-in. Use the reviewer account already entered in Play Console, or create one on the live site with a US number and enter it under "App access" → "All or some functionality is restricted". Sign-up is email + password only (no Google/phone sign-in).
 - **Target audience:** 18+ (not designed for children).
-- **Content rating (IARC):** Social/communication app: users can interact and exchange messages (yes); shares user location (no; airports and flights are typed in, no GPS); digital purchases (no: the optional $10 paid-help fee is for an in-person service, paid on the website); AI-generated content (no). Expected rating: Everyone / PEGI 3 with "Users Interact".
+- **Content rating (IARC):** Social/communication app: users can interact and exchange messages (yes); shares user location (no; airports and flights are typed in, no GPS); digital purchases (no); AI-generated content (no). Expected rating: Everyone / PEGI 3 with "Users Interact".
 - **News app:** No. **Government app:** No. **Financial features:** None. **Health:** No.
 - **Data safety:**
-  - Collected, all **required** unless noted: Name (account), Email address (account), Phone number (account; never shown to other members), User IDs, Messages → "Other in-app messages" (conversations, thank-you notes), Other user-generated content (trip and "I'm flying" posts: traveller label, age (optional), languages, help needed (optional, may mention e.g. a wheelchair), notes (optional), flight numbers, airports, times), Purchase history (optional: paid-help fees and the credit ledger). Card details are entered on Stripe's page and never reach TransitVault.
+  - Collected, all **required** unless noted: Name (account), Email address (account), Phone number (account; never shown to other members), User IDs, Messages → "Other in-app messages" (conversations, thank-you notes), Other user-generated content (trip and "I'm flying" posts: traveller label, age (optional), languages, help needed (optional, may mention e.g. a wheelchair), notes (optional), flight numbers, airports, times), Purchase history (optional: a US account that used paid help on the website has a fee and points record; the app itself takes no payments).
   - Purpose: App functionality, Account management, Developer communications (alert and reminder emails), Fraud prevention, security and compliance (reports, blocks, server logs).
   - Shared with third parties: No. Cloudflare, Hetzner, Stripe and Gmail act as service providers, which Play doesn't count as sharing.
   - Encrypted in transit: Yes. Users can request deletion: Yes (in-app Profile → Delete account + URL above). Account creation: username (email) + password, made in the app.

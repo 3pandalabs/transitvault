@@ -12,6 +12,7 @@ import { env } from "../env.js";
 import { keyedLimiter } from "../lib/clientKey.js";
 import { isTombstoneEmail } from "../lib/deletion.js";
 import { actionMail, sendMail } from "../lib/mailer.js";
+import { signupMarket } from "../lib/market.js";
 import { notifyNewUser } from "../lib/newUserAlert.js";
 import { selectClientKey } from "../lib/clientKey.js";
 import { verifyTurnstile } from "../lib/turnstile.js";
@@ -81,7 +82,7 @@ export async function authRoutes(fastify: FastifyInstance) {
       if (isTombstoneEmail(b.email)) return reply.code(409).send({ error: "registration_failed", code: "CONFLICT" });
       const [user] = await db
         .insert(users)
-        .values({ email: b.email.toLowerCase(), passwordHash: await hashSecret(b.password), name: b.name, phone: b.phone })
+        .values({ email: b.email.toLowerCase(), passwordHash: await hashSecret(b.password), name: b.name, phone: b.phone, market: signupMarket(b.phone, req.headers["cf-ipcountry"]) })
         .onConflictDoNothing({ target: users.email })
         .returning();
       // Generic failure for a taken address: no account-enumeration oracle.

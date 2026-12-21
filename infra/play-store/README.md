@@ -39,4 +39,5 @@ Screenshots: `screenshots/raw/` (1080×1920 captures of the local app with demo 
 2. Fill **App content** and **Store listing** from `listing.md`; upload the icon, feature graphic and framed screenshots.
 3. Test and release → **Internal testing** → create release → upload the signed `app-release.aab`.
 4. Copy the App Signing SHA-256 into `assetlinks.json/route.ts`, redeploy web, verify with the link above, and install from the internal track: no URL bar = verified.
-5. Promote to Production and submit for review. (Organization account: no 12-tester/14-day closed test rule.)
+5. Production countries: United States and India. India needs the en-IN listing in `listing.md`, and the web + API with "Markets" (India free only) live first.
+6. Promote to Production and submit for review. (Organization account: no 12-tester/14-day closed test rule.)

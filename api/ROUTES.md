@@ -33,7 +33,7 @@ Phase 1 is a **needs board**. Someone posts a need ("my mom is flying Delhi → 
 
 `AuthResponse = { accessToken, refreshToken, user: User }`
 
-`User = { id, email, name, phone, alertsEnabled, isAdmin, createdAt }`. One kind of account: anyone can post a need and anyone can reach out. `isAdmin` (email in `ADMIN_EMAILS`) only reveals the `/admin` link in the web nav; the API gates `/admin/stats` itself.
+`User = { id, email, name, phone, market: "US"|"IN", alertsEnabled, isAdmin, createdAt }`. One kind of account: anyone can post a need and anyone can reach out. `isAdmin` (email in `ADMIN_EMAILS`) only reveals the `/admin` link in the web nav; the API gates `/admin/stats` itself.
 
 ## Me
 
@@ -125,6 +125,15 @@ One conversation per (need, helper). The poster gets an email when someone reach
 
 `thanksCount` is how many families have thanked that person. It's shown next to their first name wherever they appear.
 
+## Markets
+
+Every account has a `market`, `"US"` (default, all other countries) or `"IN"` (`User.market`, `lib/market.ts`). **India is free only** (2026-12-21).
+
+- Set at signup: `IN` when the phone is an Indian mobile with its country code (`+91…`) **or** Cloudflare's `CF-IPCountry` is `IN`; else `US`. `PATCH /me` to an Indian number moves the account to `IN`; nothing moves it back automatically.
+- `GET /payments/config` answers `enabled: false` for an `IN` account, and for a signed-out visitor whose country is India. The web also treats a signed-out device on India time as India.
+- An `IN` poster gets 409 `payments_disabled` from `accept` and `pay-fee`, so they use the free flow (talk, then mark the need `found`). A fee accepted before the account became `IN` is waived, never charged.
+- An `IN` helper earns no points (`rewardDeclined` is always true): points only buy a free trip, and theirs already are.
+
 ## Paid help
 
 Optional and **off by default**: it's on only when `PAYMENTS_ENABLED=true` **and** `STRIPE_SECRET_KEY` and `STRIPE_WEBHOOK_SECRET` are set. Off, `accept` answers 409 `payments_disabled`, the webhook 503, and the web hides every paid-help control, so the board is exactly the free flow above. Posting and reaching out are always free.
@@ -146,7 +155,7 @@ Nothing is charged until a trip is confirmed successful ("charge on success"). T
 
 | Method | Path | Auth | Body | Result |
 |---|---|---|---|---|
-| GET | `/payments/config` | — | — | `{ enabled, feeCents: 1000, rewardCents: 250, currency: "usd", pointsPerHelp: 5, redeemPoints: 20, centsPerPoint: 50 }` |
+| GET | `/payments/config` | optional | — | `enabled` is per caller, see [Markets](#markets). `{ enabled, feeCents: 1000, rewardCents: 250, currency: "usd", pointsPerHelp: 5, redeemPoints: 20, centsPerPoint: 50 }` |
 | GET | `/me/credits` | user | — | `{ balanceCents, entries: { id, amountCents, reason, needId, createdAt }[] }` (last 50) |
 | POST | `/conversations/:id/accept` | poster | `{ redeem?: boolean }` | `{ checkoutUrl: string\|null, conversation: Conversation }`. `checkoutUrl` is a Stripe `setup`-mode page to save a card (no charge); redirect to it when set. Accepting again while that setup page is open returns the same URL. Null when `redeem: true` and the poster's 20 points cover the fee (free, confirmed at once). 409 `payments_disabled`, `need_not_open` (closed), `helper_already_confirmed`, `acceptance_pending` (another helper's setup is open), `insufficient_points` (`redeem` with fewer than 20 points available); 403 `blocked`; 503 `payment_unavailable` (Stripe failed). |
 | POST | `/conversations/:id/withdraw` | helper | `{ reason?: string }` | `Conversation`. The helper pulls out: cancels the acceptance (if any), re-opens the need, emails the poster. Nothing is charged/refunded. 409 `not_cancellable` (the trip is already resolved). |

@@ -18,13 +18,13 @@ mkdirSync(OUT, { recursive: true });
 
 // [headline, sub line]
 const CAPTIONS = {
-  "01-landing.png": ["Mum flying alone?", "Find a kind face on the same flight"],
+  "01-landing.png": ["Parent flying alone?", "Find a kind face on the same flight"],
   "02-needs-board.png": ["Families ask for a travel companion", "Browse trips by route, date, flight or language"],
   "03-need-detail.png": ["Every leg, every layover", "Times exactly as printed on the ticket"],
   "04-post-a-need.png": ["Post the trip in a minute", "Direct or connecting, up to four flights"],
   "05-im-flying-matches.png": ["On a flight? Offer to help", "We match you with families on your flight"],
   "06-conversation.png": ["Talk privately, then meet at the gate", "Your phone and email are never shown"],
-  "07-airport-assistance.png": ["A checklist for the travel day", "Plus official airport assistance links"],
+  "07-travel-day-checklist.png": ["A checklist for the travel day", "What to agree before the flight"],
   "08-share-page.png": ["Share it on WhatsApp", "Someone on the flight may see it"],
 };
 

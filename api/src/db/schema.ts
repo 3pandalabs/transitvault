@@ -37,6 +37,8 @@ export const users = pgTable("users", {
   // Paid help: times a poster answered "No, they didn't show" about this user
   // as their accepted helper (api/ROUTES.md "Paid help").
   strikeCount: integer("strike_count").notNull().default(0),
+  // "US" or "IN" (lib/market.ts): set at sign-up, India is free only.
+  market: text("market").notNull().default("US"),
   // Self-service account deletion (api/ROUTES.md "Account deletion"): the row
   // stays, anonymised, because conversations and payment records point at it.
   deletedAt: ts("deleted_at"),

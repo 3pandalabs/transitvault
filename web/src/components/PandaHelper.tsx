@@ -5,14 +5,14 @@ import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { matchTopics, type HelpTopic } from "@/lib/help/match";
 import { passQuestionToContact } from "@/lib/help/question";
-import { STARTERS, TOPICS } from "@/lib/help/topics";
+import { helpStarters, helpTopics } from "@/lib/help/topics";
+import { usePaymentsConfig } from "./PaidHelp";
 
 // The panda chat box. Answers only from lib/help (text we wrote, no AI, nothing
 // sent or stored); a question it can't answer goes to the contact form.
 
 type Item = { from: "user"; text: string } | { from: "panda"; topic: HelpTopic; more: HelpTopic[]; asked: string } | { from: "none"; asked: string };
 
-const byId = (id: string) => TOPICS.find((t) => t.id === id)!;
 const CHIP = "rounded-full border border-accent/40 px-3 py-1.5 text-left text-xs text-accent hover:bg-accent/10";
 const BUBBLE = "max-w-[88%] rounded-2xl rounded-tl-sm bg-zinc-100 px-3 py-2 text-sm leading-relaxed text-zinc-800";
 const PILL = "rounded-full bg-accent px-3 py-1.5 text-xs font-medium text-accent-fg hover:opacity-90";
@@ -20,6 +20,9 @@ const PILL = "rounded-full bg-accent px-3 py-1.5 text-xs font-medium text-accent
 export function PandaHelper() {
   const path = usePathname();
   const router = useRouter();
+  // Money answers only where paid help is on: never in the Android app or India.
+  const paid = Boolean(usePaymentsConfig()?.enabled);
+  const topics = helpTopics(paid);
   const [open, setOpen] = useState(false);
   const [items, setItems] = useState<Item[]>([]);
   const [text, setText] = useState("");
@@ -40,7 +43,7 @@ export function PandaHelper() {
   function ask(question: string, topic?: HelpTopic) {
     const asked = question.trim().slice(0, 300);
     if (!asked) return;
-    const found = topic ? [topic] : matchTopics(asked, TOPICS);
+    const found = topic ? [topic] : matchTopics(asked, topics);
     setItems((list) => [
       ...list,
       { from: "user", text: asked },
@@ -60,9 +63,9 @@ export function PandaHelper() {
     router.push("/contact");
   }
 
-  const chips = (topics: HelpTopic[]) => (
+  const chips = (list: HelpTopic[]) => (
     <div className="flex flex-wrap gap-2">
-      {topics.map((t) => (
+      {list.map((t) => (
         <button key={t.id} type="button" className={CHIP} onClick={() => ask(t.q, t)}>
           {t.q}
         </button>
@@ -103,7 +106,7 @@ export function PandaHelper() {
           </header>
           <div className="flex-1 space-y-3 overflow-y-auto overscroll-contain px-4 py-4" aria-live="polite">
             <p className={BUBBLE}>Hi! Ask me how TransitVault works, or pick a question.</p>
-            {items.length ? null : chips(STARTERS.map(byId))}
+            {items.length ? null : chips(helpStarters(paid).map((id) => topics.find((t) => t.id === id)!))}
             {items.map((m, i) =>
               m.from === "user" ? (
                 <div key={i} ref={i === items.length - 2 ? last : undefined} className="flex justify-end">
